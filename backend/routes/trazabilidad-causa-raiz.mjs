@@ -159,6 +159,10 @@ export default function(query) {
       });
     } catch (error) {
       console.error('Error en /sectores-defectos:', error);
+      res.status(500).json({ success: false, error: error.message });
+    }
+  });
+
   /**
    * GET /api/produccion/trazabilidad-causa-raiz/analisis
    * Endpoint de análisis automatizado y diagnóstico técnico (local + contrato IA)

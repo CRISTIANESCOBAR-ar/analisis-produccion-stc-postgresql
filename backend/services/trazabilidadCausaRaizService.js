@@ -67,7 +67,7 @@ export function construirQueryTrazabilidadCausaRaiz({ fechaInicio, fechaFin, cod
           AVG(CAST(REPLACE(REPLACE("SF", '.', ''), ',', '.') AS NUMERIC)) AS avg_sf,
           AVG(CAST(REPLACE(REPLACE("MIC", '.', ''), ',', '.') AS NUMERIC)) AS avg_mic,
           AVG(CAST(REPLACE(REPLACE("TrCNT", '.', ''), ',', '.') AS NUMERIC)) AS avg_trcnt
-        FROM tb_calidad_fibra
+        FROM vw_calidad_fibra_efectiva
         WHERE "MISTURA" IS NOT NULL AND "MISTURA" <> ''
         GROUP BY LTRIM("MISTURA", '0')
       ),
@@ -563,7 +563,7 @@ export function construirQueryHVI(lotes) {
         WHEN "PESO" IS NULL OR "PESO" = '' THEN 0
         ELSE CAST(REPLACE(REPLACE("PESO", '.', ''), ',', '.') AS NUMERIC)
       END AS "PESO"
-    FROM tb_calidad_fibra
+    FROM vw_calidad_fibra_efectiva
     ${filter}
   `;
   return { sql, values };

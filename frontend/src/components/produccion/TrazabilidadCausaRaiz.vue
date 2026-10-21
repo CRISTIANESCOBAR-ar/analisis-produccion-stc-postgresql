@@ -219,8 +219,10 @@
       {{ error }}
     </div>
 
-    <!-- PANEL SUPERIOR: DIAGNÓSTICO TÉCNICO & ANTICIPACIÓN (Limpio y Ejecutivo) -->
-    <div v-if="!loading && !error && relatoDiagnostico" class="bg-white border border-slate-200 rounded-lg shadow-sm p-3.5 flex flex-col gap-3 shrink-0">
+    <!-- Contenedor Principal (Diagnóstico + Tablas) -->
+    <template v-else>
+      <!-- PANEL SUPERIOR: DIAGNÓSTICO TÉCNICO & ANTICIPACIÓN (Limpio y Ejecutivo) -->
+      <div v-if="relatoDiagnostico" class="bg-white border border-slate-200 rounded-lg shadow-sm p-3.5 flex flex-col gap-3 shrink-0">
       
       <!-- Fila 1: Encabezado y Semáforo por Excepción -->
       <div class="flex items-center justify-between flex-wrap gap-2 border-b border-slate-100 pb-2.5">
@@ -288,7 +290,7 @@
     </div>
 
     <!-- VISTA POR LOTE -->
-    <div v-else-if="activeTab === 'lote' && dataLote" class="flex-1 min-h-0 flex flex-col gap-3 relative z-0">
+    <div v-if="activeTab === 'lote' && dataLote" class="flex-1 min-h-0 flex flex-col gap-3 relative z-0">
       <!-- KPIs: franja compacta -->
       <div class="bg-white border border-slate-200 rounded-lg shadow-sm flex items-center h-10 px-3 gap-3 md:gap-5 overflow-x-auto shrink-0">
         <div class="flex items-baseline gap-1.5 shrink-0">
@@ -442,6 +444,7 @@
         </div>
       </div>
     </div>
+    </template>
   </div>
 
   <Teleport to="body">
