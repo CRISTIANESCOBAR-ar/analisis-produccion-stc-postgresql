@@ -219,6 +219,74 @@
       {{ error }}
     </div>
 
+    <!-- PANEL SUPERIOR: DIAGNÓSTICO TÉCNICO & ANTICIPACIÓN (Limpio y Ejecutivo) -->
+    <div v-if="!loading && !error && relatoDiagnostico" class="bg-white border border-slate-200 rounded-lg shadow-sm p-3.5 flex flex-col gap-3 shrink-0">
+      
+      <!-- Fila 1: Encabezado y Semáforo por Excepción -->
+      <div class="flex items-center justify-between flex-wrap gap-2 border-b border-slate-100 pb-2.5">
+        <div class="flex items-center gap-2 flex-wrap">
+          <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-slate-900 text-white">
+            Causa Raíz & Anticipación
+          </span>
+          <span v-if="analisisData?.cobertura" class="text-xs text-slate-500">
+            {{ analisisData.cobertura.roladasTotales }} roladas ·
+            <span :class="analisisData.cobertura.roladasEnProceso > 0 ? 'text-amber-700 font-bold' : 'text-slate-600'">
+              {{ analisisData.cobertura.roladasEnProceso }} en proceso
+            </span>
+          </span>
+        </div>
+
+        <!-- Semáforo por Excepción (Solo máquinas con alerta amarilla o roja asociadas) -->
+        <div class="flex items-center gap-1.5 flex-wrap">
+          <span class="text-[11px] font-semibold text-slate-400 uppercase tracking-wide mr-1">Alertas Hilatura:</span>
+          <template v-if="alertasOE.filter(a => a.zona === 'roja' || a.zona === 'amarilla').length > 0">
+            <button
+              v-for="a in alertasOE.filter(a => a.zona === 'roja' || a.zona === 'amarilla')"
+              :key="a.key"
+              @click="filtroAlerta = (filtroAlerta === a.maquina ? null : a.maquina)"
+              :class="[
+                'text-xs px-2.5 py-0.5 rounded-full border flex items-center gap-1.5 font-medium transition-all shadow-sm',
+                a.zona === 'roja' ? 'bg-red-50 border-red-300 text-red-700' : 'bg-amber-50 border-amber-300 text-amber-800',
+                filtroAlerta === a.maquina ? 'ring-2 ring-blue-600 ring-offset-1 font-bold' : 'hover:scale-105'
+              ]"
+              :title="`Máquina OE-${a.maquina}${a.lado}: ${a.cortesKg} cort/kg (${a.label}). Clic para filtrar tabla`"
+            >
+              <span :class="['w-2 h-2 rounded-full', a.zona === 'roja' ? 'bg-red-600' : 'bg-amber-500']"></span>
+              OE-{{ a.maquina }}{{ a.lado }}: {{ a.cortesKg }}
+            </button>
+          </template>
+          <span v-else class="text-xs text-emerald-700 font-medium bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 flex items-center gap-1">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+            Sin desvíos críticos en OE (< 0,38 cort/kg)
+          </span>
+
+          <button
+            v-if="filtroAlerta"
+            @click="filtroAlerta = null"
+            class="text-[11px] bg-slate-100 hover:bg-slate-200 text-slate-700 px-2 py-0.5 rounded font-medium flex items-center gap-1 ml-1"
+          >
+            Ver todas las roladas ×
+          </button>
+        </div>
+      </div>
+
+      <!-- Fila 2: Relato Conciso en Tarjetas Ejecutivas -->
+      <div class="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-2 text-xs">
+        <div
+          v-for="sec in relatoDiagnostico.secciones"
+          :key="sec.id"
+          class="bg-slate-50/80 border border-slate-200/80 rounded-md p-2.5 flex flex-col gap-1.5 hover:bg-white hover:shadow-sm transition-all"
+        >
+          <span class="font-bold text-slate-800 text-[11px] uppercase tracking-wide border-b border-slate-200 pb-1">
+            {{ sec.titulo }}
+          </span>
+          <p class="text-slate-600 leading-snug line-clamp-4 hover:line-clamp-none transition-all">
+            {{ sec.contenido }}
+          </p>
+        </div>
+      </div>
+    </div>
+
     <!-- VISTA POR LOTE -->
     <div v-else-if="activeTab === 'lote' && dataLote" class="flex-1 min-h-0 flex flex-col gap-3 relative z-0">
       <!-- KPIs: franja compacta -->
@@ -538,6 +606,13 @@ const kpisLote = ref({});
 const dataRolada = ref(null);
 const maquinasOE = ref([]);
 
+// Diagnóstico Automatizado & Causa Raíz
+const analisisData = ref(null);
+const relatoDiagnostico = ref(null);
+const alertasOE = ref([]);
+const filtroAlerta = ref(null);
+const cargandoRelatoIA = ref(false);
+
 const filteredDefectos = computed(() => {
   if (filters.value.sector === 'TODOS') return allDefectos.value;
   return allDefectos.value.filter(d => d.sector === filters.value.sector);
@@ -572,10 +647,22 @@ const basesUnicas = computed(() => {
 
 const filteredDataRolada = computed(() => {
   if (!dataRolada.value) return [];
-  if (filters.value.base === 'TODAS') return dataRolada.value;
-  return dataRolada.value.filter(item => {
-    return item.base && item.base.substring(0, 10).toUpperCase() === filters.value.base;
-  });
+  let list = dataRolada.value;
+
+  if (filters.value.base !== 'TODAS') {
+    list = list.filter(item => item.base && item.base.substring(0, 10).toUpperCase() === filters.value.base);
+  }
+
+  // Filtrado reactivo al hacer clic en un semáforo/alerta de máquina OE
+  if (filtroAlerta.value) {
+    const maqTarget = filtroAlerta.value;
+    list = list.filter(item => {
+      const maqsUrd = item.maq_oe ? item.maq_oe.split(',').map(m => m.trim()) : [];
+      return maqsUrd.includes(maqTarget) || item['cortes_maq_' + maqTarget] !== null;
+    });
+  }
+
+  return list;
 });
 
 const hasData = computed(() => {
@@ -687,10 +774,11 @@ const colorTrcnt = (val) => {
   return '';
 };
 const colorCortes = (val) => {
-  if (val === null || isNaN(val)) return '';
-  if (val >= 0.60) return 'text-red-700 bg-red-100';
-  if (val >= 0.40 && val <= 0.59) return 'text-yellow-700 bg-yellow-100';
-  return '';
+  if (val === null || val === undefined || isNaN(val)) return '';
+  const num = Math.round(Number(val) * 100) / 100;
+  if (num >= 0.50) return 'text-red-700 bg-red-100 font-bold'; // Zona Roja Crítica
+  if (num >= 0.39) return 'text-amber-800 bg-amber-100 font-medium'; // Zona Amarilla Alerta
+  return 'text-emerald-700 bg-emerald-50'; // Zona Verde Estable
 };
 
 const fetchCatologo = async () => {
@@ -741,6 +829,21 @@ const fetchData = async () => {
       if (result.success) {
         dataRolada.value = result.data;
         maquinasOE.value = result.maquinasOE || [];
+
+        // Consultar diagnóstico técnico automatizado en paralelo
+        try {
+          const resAnalisis = await fetch(`/api/produccion/trazabilidad-causa-raiz/analisis?${commonParams.toString()}`);
+          if (resAnalisis.ok) {
+            const anResult = await resAnalisis.json();
+            if (anResult.success) {
+              analisisData.value = anResult;
+              alertasOE.value = anResult.oeAlertas || [];
+              relatoDiagnostico.value = anResult.relato || null;
+            }
+          }
+        } catch (eAnalisis) {
+          console.warn('Diagnóstico analítico no disponible:', eAnalisis);
+        }
       } else {
         error.value = result.error || 'Error al obtener datos';
       }
