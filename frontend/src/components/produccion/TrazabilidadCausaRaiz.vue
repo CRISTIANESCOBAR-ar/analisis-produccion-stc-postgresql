@@ -219,59 +219,78 @@
       {{ error }}
     </div>
 
-    <!-- PANEL SUPERIOR: DIAGNÓSTICO TÉCNICO & ANTICIPACIÓN (Siempre visible arriba) -->
-    <div v-if="!loading && !error && relatoDiagnostico" class="bg-white border border-slate-200 rounded-lg shadow-sm p-3.5 flex flex-col gap-2.5 shrink-0 transition-all">
-      <div class="flex items-center justify-between border-b border-slate-100 pb-2">
-        <div class="flex items-center gap-2">
-          <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-blue-100 text-blue-800">
-            Diagnóstico Técnico & Anticipación
+    <!-- Contenedor Principal (Diagnóstico + Tablas) -->
+    <template v-else>
+      <!-- PANEL SUPERIOR: DIAGNÓSTICO TÉCNICO & ANTICIPACIÓN (Limpio y Ejecutivo) -->
+      <div v-if="relatoDiagnostico" class="bg-white border border-slate-200 rounded-lg shadow-sm p-3.5 flex flex-col gap-3 shrink-0">
+      
+      <!-- Fila 1: Encabezado y Semáforo por Excepción -->
+      <div class="flex items-center justify-between flex-wrap gap-2 border-b border-slate-100 pb-2.5">
+        <div class="flex items-center gap-2 flex-wrap">
+          <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-slate-900 text-white">
+            Causa Raíz & Anticipación
           </span>
           <span v-if="analisisData?.cobertura" class="text-xs text-slate-500">
-            {{ analisisData.cobertura.roladasTotales }} roladas observadas ·
-            <strong class="text-amber-600">{{ analisisData.cobertura.roladasEnProceso }} en proceso</strong> ({{ analisisData.cobertura.pctRevisadas }}% revisadas)
+            {{ analisisData.cobertura.roladasTotales }} roladas ·
+            <span :class="analisisData.cobertura.roladasEnProceso > 0 ? 'text-amber-700 font-bold' : 'text-slate-600'">
+              {{ analisisData.cobertura.roladasEnProceso }} en proceso
+            </span>
           </span>
         </div>
 
-        <div class="flex items-center gap-2">
-          <span v-if="filtroAlerta" class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs bg-amber-50 text-amber-800 border border-amber-200">
-            Filtrando por Máq {{ filtroAlerta }}
-            <button @click="filtroAlerta = null" class="font-bold hover:text-amber-950 ml-1">×</button>
+        <!-- Semáforo por Excepción (Solo máquinas con alerta amarilla o roja asociadas) -->
+        <div class="flex items-center gap-1.5 flex-wrap">
+          <span class="text-[11px] font-semibold text-slate-400 uppercase tracking-wide mr-1">Alertas Hilatura:</span>
+          <template v-if="alertasOE.filter(a => a.zona === 'roja' || a.zona === 'amarilla').length > 0">
+            <button
+              v-for="a in alertasOE.filter(a => a.zona === 'roja' || a.zona === 'amarilla')"
+              :key="a.key"
+              @click="filtroAlerta = (filtroAlerta === a.maquina ? null : a.maquina)"
+              :class="[
+                'text-xs px-2.5 py-0.5 rounded-full border flex items-center gap-1.5 font-medium transition-all shadow-sm',
+                a.zona === 'roja' ? 'bg-red-50 border-red-300 text-red-700' : 'bg-amber-50 border-amber-300 text-amber-800',
+                filtroAlerta === a.maquina ? 'ring-2 ring-blue-600 ring-offset-1 font-bold' : 'hover:scale-105'
+              ]"
+              :title="`Máquina OE-${a.maquina}${a.lado}: ${a.cortesKg} cort/kg (${a.label}). Clic para filtrar tabla`"
+            >
+              <span :class="['w-2 h-2 rounded-full', a.zona === 'roja' ? 'bg-red-600' : 'bg-amber-500']"></span>
+              OE-{{ a.maquina }}{{ a.lado }}: {{ a.cortesKg }}
+            </button>
+          </template>
+          <span v-else class="text-xs text-emerald-700 font-medium bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 flex items-center gap-1">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+            Sin desvíos críticos en OE (< 0,38 cort/kg)
           </span>
+
+          <button
+            v-if="filtroAlerta"
+            @click="filtroAlerta = null"
+            class="text-[11px] bg-slate-100 hover:bg-slate-200 text-slate-700 px-2 py-0.5 rounded font-medium flex items-center gap-1 ml-1"
+          >
+            Ver todas las roladas ×
+          </button>
         </div>
       </div>
 
-      <!-- Semáforo interactivo de máquinas Open End (Límites Universales 0.38 / 0.50) -->
-      <div v-if="alertasOE.length > 0" class="flex items-center gap-2 flex-wrap">
-        <span class="text-xs font-semibold text-slate-500">Semáforo OE (cort/kg):</span>
-        <button
-          v-for="a in alertasOE"
-          :key="a.maquina + a.lado"
-          @click="filtroAlerta = (filtroAlerta === a.maquina ? null : a.maquina)"
-          :class="[
-            'text-xs px-2.5 py-1 rounded-md border flex items-center gap-1.5 transition-all',
-            a.zona === 'roja' ? 'bg-red-50 border-red-200 text-red-700 font-bold' :
-            a.zona === 'amarilla' ? 'bg-amber-50 border-amber-200 text-amber-800 font-medium' :
-            'bg-slate-50 border-slate-200 text-slate-700',
-            filtroAlerta === a.maquina ? 'ring-2 ring-blue-500 ring-offset-1' : 'hover:opacity-80'
-          ]"
-          :title="`Máquina OE-${a.maquina}${a.lado}: ${a.cortesKg} cort/kg (${a.label}). Clic para filtrar`"
+      <!-- Fila 2: Relato Conciso en Tarjetas Ejecutivas -->
+      <div class="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-2 text-xs">
+        <div
+          v-for="sec in relatoDiagnostico.secciones"
+          :key="sec.id"
+          class="bg-slate-50/80 border border-slate-200/80 rounded-md p-2.5 flex flex-col gap-1.5 hover:bg-white hover:shadow-sm transition-all"
         >
-          <span :class="['w-2 h-2 rounded-full', a.zona === 'roja' ? 'bg-red-500' : a.zona === 'amarilla' ? 'bg-amber-500' : 'bg-emerald-500']"></span>
-          OE-{{ a.maquina }}{{ a.lado }}: {{ a.cortesKg }}
-        </button>
-      </div>
-
-      <!-- Relato estructurado en secciones ejecutivas -->
-      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs text-slate-700 pt-1">
-        <div v-for="sec in relatoDiagnostico.secciones" :key="sec.id" class="bg-slate-50 border border-slate-100 rounded p-2.5 flex flex-col gap-1">
-          <span class="font-semibold text-slate-800 border-b border-slate-200 pb-1">{{ sec.titulo }}</span>
-          <p class="text-slate-600 leading-relaxed">{{ sec.contenido }}</p>
+          <span class="font-bold text-slate-800 text-[11px] uppercase tracking-wide border-b border-slate-200 pb-1">
+            {{ sec.titulo }}
+          </span>
+          <p class="text-slate-600 leading-snug line-clamp-4 hover:line-clamp-none transition-all">
+            {{ sec.contenido }}
+          </p>
         </div>
       </div>
     </div>
 
     <!-- VISTA POR LOTE -->
-    <div v-else-if="activeTab === 'lote' && dataLote" class="flex-1 min-h-0 flex flex-col gap-3 relative z-0">
+    <div v-if="activeTab === 'lote' && dataLote" class="flex-1 min-h-0 flex flex-col gap-3 relative z-0">
       <!-- KPIs: franja compacta -->
       <div class="bg-white border border-slate-200 rounded-lg shadow-sm flex items-center h-10 px-3 gap-3 md:gap-5 overflow-x-auto shrink-0">
         <div class="flex items-baseline gap-1.5 shrink-0">
@@ -425,6 +444,7 @@
         </div>
       </div>
     </div>
+    </template>
   </div>
 
   <Teleport to="body">
