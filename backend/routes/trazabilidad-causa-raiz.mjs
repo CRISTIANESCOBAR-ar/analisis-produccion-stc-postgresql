@@ -9,6 +9,7 @@ import {
   construirQueryHVI,
   procesarResultadosHVI
 } from '../services/trazabilidadCausaRaizService.js';
+import { procesarAnalisisCausaRaiz } from '../services/causaRaiz/analisisService.mjs';
 import { defectoSectorMap } from '../utils/defectosSectores.mjs';
 
 export default function(query) {
@@ -158,6 +159,34 @@ export default function(query) {
       });
     } catch (error) {
       console.error('Error en /sectores-defectos:', error);
+  /**
+   * GET /api/produccion/trazabilidad-causa-raiz/analisis
+   * Endpoint de análisis automatizado y diagnóstico técnico (local + contrato IA)
+   */
+  router.get('/trazabilidad-causa-raiz/analisis', async (req, res) => {
+    try {
+      const { fecha_inicio, fecha_fin, cod_defecto = '205', base = 'TODAS' } = req.query;
+
+      // Obtener roladas activas para enriquecer el análisis
+      const { sql: sqlRolada, values: valRolada } = construirQueryTrazabilidadPorRolada({
+        fechaInicio: fecha_inicio,
+        fechaFin: fecha_fin,
+        codigosDefecto: cod_defecto
+      });
+      const resRoladas = await query(sqlRolada, valRolada, 'traz-analisis-rolada').catch(() => ({ rows: [] }));
+
+      const analisis = await procesarAnalisisCausaRaiz({
+        query,
+        fechaInicio: fecha_inicio,
+        fechaFin: fecha_fin,
+        codDefecto: cod_defecto,
+        base,
+        roladasData: resRoladas.rows || []
+      });
+
+      res.json(analisis);
+    } catch (error) {
+      console.error('Error en /analisis:', error);
       res.status(500).json({ success: false, error: error.message });
     }
   });
