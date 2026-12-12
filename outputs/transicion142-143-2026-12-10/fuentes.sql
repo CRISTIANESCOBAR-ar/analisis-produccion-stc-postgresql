@@ -1,0 +1,3 @@
+SELECT * FROM tb_produccion WHERE "FILIAL"='05' AND "SELETOR"='TECELAGEM' AND trim("TRAMA REDUZIDA 1")='9/1 OE' AND to_date("DT_BASE_PRODUCAO",'DD/MM/YYYY') BETWEEN '2026-11-14' AND '2026-12-10' ORDER BY to_date("DT_BASE_PRODUCAO",'DD/MM/YYYY'),"MAQUINA","TURNO","HORA_INICIO";
+SELECT * FROM tb_paradas WHERE ltrim(trim(filial),'0')='5' AND trim(processo)='TEARES' AND to_date(data_base,'DD/MM/YYYY') BETWEEN '2026-11-14' AND '2026-12-10' AND (ltrim(trim(motivo),'0')='401' OR upper(coalesce(desc_motivo,'')) LIKE '%ENERG%' OR upper(coalesce(desc_causa,'')) LIKE '%ENERG%') ORDER BY to_date(data_base,'DD/MM/YYYY'),maquina,hora_inicio;
+SELECT max(to_date(data_base,'DD/MM/YYYY'))::text ultimo_registro FROM tb_paradas WHERE ltrim(trim(filial),'0')='5' AND trim(processo)='TEARES';

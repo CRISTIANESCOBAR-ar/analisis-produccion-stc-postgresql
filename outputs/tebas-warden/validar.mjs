@@ -1,0 +1,3 @@
+import fs from 'node:fs';
+const d=JSON.parse(fs.readFileSync('outputs/tebas-warden/historicos.json'));
+for(const code of ['PI311004G5920','AI311102G5561']){const q=d.calidad.filter(r=>r.ARTIGO===code&&r.REPROCESSO!=='R'&&r.QUALIDADE==='PRIMEIRA');console.log(code,'first exact repeats',q.length-new Set(q.map(r=>JSON.stringify(r))).size);const tags=new Map();for(const r of q){const k=r.ETIQUETA;tags.set(k,[...(tags.get(k)||[]),r])} console.log('first repeat sample',[...tags.values()].find(rs=>rs.length>1)?.map(r=>Object.fromEntries(['ETIQUETA','PEÇA','PARTIDA','DAT_PROD','METRAGEM','PESO LIQUIDO','GR/M2','REPROCESSO','DEFEITO','EMENDAS'].map(k=>[k,r[k]]))));}

@@ -1,0 +1,11 @@
+SELECT 'calidad' fuente, min("DAT_PROD") ejemplo_min, max("DAT_PROD") ejemplo_max, count(*) filas FROM tb_calidad;
+SELECT "EMP", "QUALIDADE", count(*) n FROM tb_calidad GROUP BY 1,2;
+SELECT 'calidad' fuente, left("DAT_PROD",10) fecha, count(*) n FROM tb_calidad GROUP BY 2 ORDER BY to_date(left("DAT_PROD",10),'DD/MM/YYYY') DESC LIMIT 4;
+SELECT * FROM tb_produccion WHERE "SELETOR"='TEARES' LIMIT 2;
+SELECT "SELETOR",count(*) n FROM tb_produccion GROUP BY 1;
+SELECT * FROM tb_produccion_oe LIMIT 2;
+SELECT * FROM tb_uster_par ORDER BY time_stamp DESC LIMIT 5;
+SELECT * FROM tb_tensorapid_par ORDER BY time_stamp DESC LIMIT 3;
+SELECT "TRAMA",count(*) n FROM tb_calidad GROUP BY 1 ORDER BY 2 DESC LIMIT 25;
+SELECT "TIPO_MOV","ENT_SAI","UM",count(*) n FROM vw_calidad_fibra_efectiva GROUP BY 1,2,3;
+SELECT * FROM tb_fichas LIMIT 1;

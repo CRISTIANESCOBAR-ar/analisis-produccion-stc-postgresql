@@ -1,7 +1,23 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import { navigationGroups } from './navigation/views.js'
 
 const routes = [
   { path: '/hilanderia-a-revisar', component: () => import('./components/produccion/HilanderiaRevision.vue'), meta: { title: 'Hilandería a revisar', keywords: ['uster', 'tensorapid', 'open end', 'cardas', 'manuares', 'evolucion', 'cortes', 'ensayos'] } },
+  { path: '/telares-a-revisar', component: () => import('./components/produccion/TelaresRevision.vue'), meta: { title: 'Telares a revisar', keywords: ['tejeduria', 'tendencia', 'segunda', 'calidad', 'eficiencia', 'prioridad'] } },
+  { path: '/articulos-desarrollos', component: () => import('./components/produccion/ArticulosDesarrollos.vue'), meta: { title: 'Artículos y desarrollos', keywords: ['recetas','fichas','comparacion','desarrollos','versiones'] } },
+  { path: '/partidas-por-telar', component: () => import('./components/produccion/PartidasPorTelar.vue'), meta: { title: 'Partidas por telar', keywords: ['tejeduria','partidas','telar','metros','eficiencia','RT105','RU105'] } },
+  { path: '/matriz-control-uster', component: () => import('./components/produccion/MatrizControlUsterView.vue'), meta: { title: 'Matriz de Control Uster', keywords: ['cardas','entrega','kg/h','laboratorio'] } },
+  { path: '/parte-planta', component: () => import('./components/produccion/ParteDiarioPlanta.vue'), meta: { title: 'Parte diario de planta', keywords: ['global', 'parte', 'planta', 'oe', 'cortes', 'reporte', 'hilanderia'] } },
+  { path: '/stock-piezas', component: () => import('./components/produccion/StockPiezas.vue'), meta: { title: 'Stock · Cabina de tonos', keywords: ['stock', 'piezas', 'rollos', 'cabina', 'tonos', 'confe', 'mayo'] } },
+  {
+    path: '/situacion-fibra',
+    redirect: '/informe-planta'
+  },
+  {
+    path: '/informe-planta',
+    component: () => import('./components/produccion/InformePlanta.vue'),
+    meta: { title: 'Informe de Planta', keywords: ['planta', 'sectores', 'informe', 'algodon', 'compras', 'blendomat', 'novedades', 'hvi'] }
+  },
   {
     path: '/',
     redirect: '/resumen'
@@ -210,6 +226,11 @@ const routes = [
     meta: { title: 'Calibración Revisores' }
   },
   {
+    path: '/spot-check',
+    component: () => import('./components/produccion/SpotCheck.vue'),
+    meta: { title: 'Spot Check', keywords: ['auditoría', 'revisores', 'defectos', 'tarjetas', 'penalizaciones'] }
+  },
+  {
     path: '/trazabilidad-causa-raiz',
     component: () => import('./components/produccion/TrazabilidadCausaRaiz.vue'),
     meta: { title: 'Trazabilidad Causa Raíz' }
@@ -355,6 +376,8 @@ const routeTitleGroups = [
 ]
 
 function getRouteGroupTitle(path) {
+  const menuGroup = navigationGroups.find(group => group.links?.some(link => link.to === path))
+  if (menuGroup) return menuGroup.label
   const group = routeTitleGroups.find(entry => entry.paths.includes(path))
   return group ? group.title : ''
 }
@@ -370,7 +393,7 @@ router.beforeEach((to, from, next) => {
   if (typeof window !== 'undefined') {
     try {
       const mm = window.matchMedia
-      isPWA = (mm && (mm('(display-mode: standalone)').matches || mm('(display-mode: fullscreen)').matches)) ||
+      isPWA = (mm && (mm('(display-mode: window-controls-overlay)').matches || mm('(display-mode: standalone)').matches || mm('(display-mode: fullscreen)').matches)) ||
               window.navigator.standalone === true ||
               (document.referrer && document.referrer.startsWith('android-app://'))
     } catch (e) {

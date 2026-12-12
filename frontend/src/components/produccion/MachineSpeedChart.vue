@@ -10,6 +10,7 @@
         <div>
           <label class="block text-sm font-medium text-gray-700">Máquina</label>
           <input v-model="maquina" type="text" class="mt-1 block w-24 border-gray-300 rounded-md shadow-sm focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm" />
+          <MachineName :code="maquina" class="block text-xs mt-1" />
         </div>
         <div>
           <label class="block text-sm font-medium text-gray-700">Mes (YYYY-MM)</label>

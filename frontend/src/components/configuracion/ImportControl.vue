@@ -1,9 +1,11 @@
 <template>
   <div class="w-full h-screen flex flex-col p-1">
+    <HviLocalCorrections v-if="showHviCorrections" :api-url="API_URL" @close="showHviCorrections = false" />
     <main class="w-full flex-1 min-h-0 bg-white rounded-2xl shadow-xl px-4 py-3 border border-slate-200 flex flex-col">
       <div class="flex justify-between items-center mb-4 gap-4">
         <div class="flex items-center gap-4 flex-1 min-w-0">
           <h1 class="text-2xl font-bold text-gray-800 whitespace-nowrap">Control de Importaciones</h1>
+          <router-link to="/articulos-desarrollos" class="text-sm text-blue-700 whitespace-nowrap">Recetas y fichas: historial</router-link>
           
           <!-- Configuración de Carpeta CSV (Compacta) -->
           <div class="flex items-center gap-2 flex-1 max-w-2xl bg-gray-50 px-3 py-1.5 rounded-lg border border-gray-200">
@@ -27,6 +29,7 @@
         </div>
 
         <div class="flex gap-2 shrink-0">
+          <button @click="showHviCorrections = true" :disabled="importing" class="px-3 py-1.5 border border-amber-300 bg-amber-50 rounded-lg text-sm">Correcciones HVI</button>
           <button 
             @click="fetchStatus" 
             class="px-3 py-1.5 bg-white border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 flex items-center gap-1.5 transition-colors text-sm disabled:opacity-50 disabled:cursor-not-allowed"
@@ -47,7 +50,7 @@
           <button 
             @click="forceImportAll" 
             class="px-3 py-1.5 bg-orange-600 text-white rounded-lg hover:bg-orange-700 flex items-center gap-1.5 transition-colors text-sm shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
-            :disabled="importing || loading"
+            :disabled="importing || loading || productionBlocked"
           >
             <span>⚡</span>
             Forzar Todo
@@ -55,7 +58,7 @@
           <button 
             @click="triggerImport" 
             class="px-3 py-1.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700 flex items-center gap-1.5 transition-colors text-sm shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
-            :disabled="importing || loading"
+            :disabled="importing || loading || productionBlocked"
           >
             <span>🚀</span>
             Actualizar
@@ -63,6 +66,7 @@
         </div>
       </div>
 
+    <TecelagemImportValidation :report="productionReport" />
     <!-- Resumen de Estado -->
     <div class="grid grid-cols-1 md:grid-cols-5 gap-2 mb-4">
       <div class="bg-gray-50 px-3 py-2 rounded-lg shadow-sm border border-gray-200 flex items-center justify-between">
@@ -100,7 +104,7 @@
             Columnas pendientes de sincronización
           </h3>
           <div class="mt-2 text-sm text-yellow-700">
-            <p class="mb-3">Se detectaron columnas nuevas en el CSV que aún no están en la base de datos. Usa el botón "Sincronizar Columnas" para agregarlas.</p>
+            <p class="mb-3">Se detectaron cambios de columnas en los CSV. Revisa las columnas nuevas o faltantes antes de autorizar la sincronización.</p>
             <div class="space-y-3 max-h-48 overflow-y-auto">
               <div v-for="warning in columnWarnings" :key="warning.id" class="bg-white p-3 rounded border border-yellow-200">
                 <div class="flex items-center justify-between mb-2">
@@ -114,7 +118,7 @@
                       {{ col }}
                     </span>
                   </div>
-                  <p class="text-xs text-gray-600 mt-1 italic">Estas columnas se ignoran hasta que las sincronices. Usa el botón debajo para agregarlas a PostgreSQL.</p>
+                  <p class="text-xs text-gray-600 mt-1 italic">Sincroniza para agregar estas columnas a PostgreSQL. En las mezclas Blendomat, la importación queda bloqueada hasta autorizar el formato.</p>
                 </div>
                 <div v-if="warning.missingColumns.length > 0">
                   <span class="text-xs font-medium text-blue-700">ℹ️ Columnas en PostgreSQL no presentes en CSV:</span>
@@ -123,7 +127,7 @@
                       {{ col }}
                     </span>
                   </div>
-                  <p class="text-xs text-gray-600 mt-1 italic">Normal: PostgreSQL las rellena con NULL automáticamente. No requiere acción.</p>
+                  <p class="text-xs text-gray-600 mt-1 italic">{{ warning.requiresApproval ? 'El formato de mezclas requiere autorización. Las columnas opcionales ausentes quedarán en NULL; las indispensables deben recuperarse en el CSV.' : 'PostgreSQL conserva estas columnas y las rellena con NULL.' }}</p>
                 </div>
               </div>
             </div>
@@ -164,15 +168,15 @@
                   <path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z" clip-rule="evenodd"/>
                 </svg>
                 <div class="ml-3 text-sm text-blue-700">
-                  <p class="font-medium mb-1">Se agregarán columnas nuevas del CSV a la base de datos PostgreSQL</p>
-                  <p>Las columnas se crearán como tipo TEXT y los registros existentes tendrán valores NULL.</p>
+                  <p class="font-medium mb-1">Revisa y autoriza los cambios del CSV</p>
+                  <p>Las columnas nuevas se crean como TEXT. No se eliminan columnas de PostgreSQL. En mezclas Blendomat se registra la autorización del formato; no se permite continuar sin columnas indispensables.</p>
                 </div>
               </div>
             </div>
 
             <!-- Tablas afectadas -->
             <div class="space-y-3">
-              <h4 class="font-semibold text-gray-900">Tablas con columnas extra:</h4>
+              <h4 class="font-semibold text-gray-900">Tablas con cambios de formato:</h4>
               <div class="space-y-2">
                 <div v-for="warning in columnWarnings" :key="warning.id" class="border border-gray-200 rounded-lg p-4 hover:border-blue-300 transition-colors">
                   <div class="flex items-center justify-between mb-3">
@@ -184,6 +188,7 @@
                       + {{ col }}
                     </span>
                   </div>
+                  <p v-if="warning.missingColumns?.length" class="text-sm text-blue-700 mt-2">Faltan: {{ warning.missingColumns.join(', ') }}</p><p v-if="warning.requiredMissing?.length" class="text-sm text-red-700 mt-2">No autorizable: recupera las columnas indispensables {{ warning.requiredMissing.join(', ') }}.</p>
                 </div>
               </div>
             </div>
@@ -337,6 +342,7 @@
               <td class="px-3 py-2 whitespace-nowrap">
                 <div class="text-sm font-medium text-gray-900">{{ getTableDisplayName(item.table) }}</div>
                 <div class="text-[10px] text-gray-400 font-mono">{{ item.table }}</div>
+                <div v-if="item.import_note" class="text-[10px] text-gray-500 max-w-sm whitespace-normal">{{ item.import_note }}</div>
               </td>
               <td class="px-3 py-2 whitespace-nowrap">
                 <div class="text-sm text-gray-500" :title="item.csv_file">{{ getFileName(item.csv_file) }}</div>
@@ -381,7 +387,7 @@
                 <button 
                   @click="forceImportTable(item)" 
                   class="px-3 py-1 bg-orange-100 text-orange-700 hover:bg-orange-200 rounded-md text-xs font-medium transition-colors flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"
-                  :disabled="importing || loading"
+                  :disabled="importing || loading || (item.table.toLowerCase() === 'tb_produccion' && productionBlocked)"
                 >
                   <span v-if="importing && currentImportTable === item.table" class="animate-spin">⚙️</span>
                   <span v-else>⚡</span>
@@ -394,6 +400,7 @@
       </div>
 
     <!-- Log de Importación -->
+    <DeliveryImportResult v-for="item in statusList.filter(row => row.table === 'tb_entregas_tejido' && row.delivery)" :key="item.table" :report="item.delivery" :last-import="item.last_import_date" />
     <div v-if="importOutput" class="mt-4 bg-gray-900 rounded-lg shadow-lg overflow-hidden">
       <div class="px-4 py-2 bg-gray-800 border-b border-gray-700 flex justify-between items-center">
         <h3 class="text-sm font-mono text-gray-300">Log de Ejecución</h3>
@@ -534,10 +541,23 @@
 </template>
 
 <script setup>
-import { ref, onMounted, watch } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import Swal from 'sweetalert2'
+import HviLocalCorrections from './HviLocalCorrections.vue'
+import DeliveryImportResult from './DeliveryImportResult.vue'
+import TecelagemImportValidation from './TecelagemImportValidation.vue'
+import { HVI_REPORT_COLUMNS, hviDateKey, defaultHviPeriod, formatHviImportReport, selectHviNfeRows, downloadHviPdf } from '../../utils/hviImportReport.js'
 
+const showHviCorrections = ref(false)
 const statusList = ref([])
+const rejectedProductionReport = ref(null)
+const productionItem = computed(() => statusList.value.find(item => item.table.toLowerCase() === 'tb_produccion'))
+const productionReport = computed(() => rejectedProductionReport.value || productionItem.value?.productionValidation || (productionItem.value ? { ready: false, errors: ['No se pudo comprobar el archivo de producción. Pulse Refrescar.'], issues: [] } : null))
+const productionBlocked = computed(() => Boolean(productionItem.value) && productionReport.value?.ready !== true)
+
+function captureProductionRejection(failure) {
+  if (failure?.productionValidation) rejectedProductionReport.value = failure.productionValidation
+}
 const dbInfo = ref(null)
 const loading = ref(false)
 const importing = ref(false)
@@ -653,9 +673,9 @@ async function fetchColumnWarnings() {
       const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000)
       columnWarnings.value = data.warnings.filter(w => {
         const warnDate = new Date(w.timestamp)
-        // Solo mostrar warning si hay columnas EXTRA en el CSV que faltan en la DB.
-        // Si solo faltan columnas en el CSV (missingColumns), no es un warning accionable.
-        return warnDate > oneDayAgo && w.extraColumns && w.extraColumns.length > 0
+        // Las mezclas también requieren revisión cuando faltan columnas.
+        // Los demás importadores conservan su comportamiento de sincronización.
+        return warnDate > oneDayAgo && ((w.extraColumns?.length || 0) > 0 || (w.requiresApproval && (w.missingColumns?.length || 0) > 0))
       })
       showColumnWarnings.value = columnWarnings.value.length > 0
     } else {
@@ -697,6 +717,34 @@ function showImportSummaryModal() {
   const successCount = importResults.value.filter(r => r.success).length
   const failCount = importResults.value.filter(r => !r.success).length
   
+  const hviReports = importResults.value.filter(r => r.success && r.validation).map(r => r.validation)
+  const hviReport = hviReports[0]
+  const hasNfeDetail = Array.isArray(hviReport?.nfeRows)
+  const hviPeriod = hviReport ? defaultHviPeriod(hviReport) : {}
+  let hviText = hasNfeDetail ? formatHviImportReport(hviReport, hviPeriod) : ''
+  const hviHtml = hviReports.length ? `
+    <div id="hvi-review-panel" class="border border-amber-300 rounded p-3 mb-3">
+      <p class="font-semibold">Revisión HVI de ingresos NFE</p>
+      ${hasNfeDetail ? `
+      <p class="text-sm">Más recientes primero. Celdas amarillas: desvío leve; naranja: moderado; rojo: alto o dato faltante/ilegible.</p>
+      <div class="flex flex-wrap gap-3 items-end my-2">
+        <label class="text-sm">Desde <input id="hvi-from" type="date" value="${hviPeriod.from}" class="border rounded p-1"></label>
+        <label class="text-sm">Hasta <input id="hvi-to" type="date" value="${hviPeriod.to}" class="border rounded p-1"></label>
+        <button id="hvi-all" type="button" class="px-3 py-2 rounded border">Todo el historial</button>
+        <span id="hvi-count" class="text-sm"></span>
+      </div>
+      <div id="hvi-preview" class="overflow-auto mb-2" style="max-height:200px"></div>
+      <div id="hvi-actions" class="flex flex-wrap gap-2 mt-2">
+        <button id="hvi-pdf" type="button" class="px-3 py-2 rounded bg-blue-700 text-white">Descargar PDF NFE</button>
+        <button id="hvi-copy" type="button" class="px-3 py-2 rounded bg-green-700 text-white">Copiar resumen para WhatsApp</button>
+      </div>
+      <details class="mt-2"><summary class="text-sm cursor-pointer">Mensaje breve para acompañar el PDF</summary>
+        <textarea id="hvi-report-text" aria-label="Resumen HVI para WhatsApp" readonly class="w-full text-sm border rounded mt-2 p-2" style="height:100px">${escapeHtml(hviText)}</textarea>
+      </details>
+      <p id="hvi-copy-status" role="status" class="text-sm mt-1"></p>
+      ` : '<p class="text-sm">Este resultado no contiene el detalle NFE. Vuelve a importar la tabla de fibra con la nueva versión para generar el PDF.</p>'}
+    </div>` : ''
+
   // Construir tabla HTML
   let tableRows = ''
   importResults.value.forEach(result => {
@@ -705,7 +753,8 @@ function showImportSummaryModal() {
     const timeText = result.time ? `${result.time}s` : '-'
     const rowsText = result.rows ? result.rows.toLocaleString() : '-'
     const modeText = escapeHtml(result.mode || '-')
-    const modeReasonText = escapeHtml(result.modeReason || '')
+    const deliveryText = result.delivery ? `Nuevos: ${result.delivery.new || 0}; actualizados: ${result.delivery.updated || 0}; sin cambios: ${result.delivery.unchanged || 0}; rechazados: ${result.delivery.rejected || 0}.` : ''
+    const modeReasonText = escapeHtml([deliveryText, result.error || result.modeReason || ''].filter(Boolean).join(' '))
     const modeReasonHtml = modeReasonText
       ? `<span class="text-xs text-gray-500 ml-2">${modeReasonText}</span>`
       : ''
@@ -754,6 +803,7 @@ function showImportSummaryModal() {
           </div>
         ` : ''}
         
+        ${hviHtml}
         <div id="import-summary-table-wrap" class="overflow-auto" style="overflow-x: auto;">
           <table class="w-full text-sm border-collapse" style="white-space: nowrap;">
             <thead class="bg-gray-100 sticky top-0">
@@ -781,6 +831,74 @@ function showImportSummaryModal() {
     didOpen: () => {
       const popup = Swal.getPopup()
       if (!popup) return
+
+      const getHviPeriod = () => ({ from: popup.querySelector('#hvi-from')?.value || '', to: popup.querySelector('#hvi-to')?.value || '' })
+      const refreshHviPreview = () => {
+        if (!hasNfeDetail) return
+        const feedback = popup.querySelector('#hvi-copy-status')
+        try {
+          const period = getHviPeriod()
+          const rows = selectHviNfeRows(hviReport, period)
+          hviText = formatHviImportReport(hviReport, period)
+          popup.querySelector('#hvi-report-text').value = hviText
+          const undated = hviReport.nfeRows.filter(r => !hviDateKey(r.values.DATA_MOVIMENTO)).length
+          popup.querySelector('#hvi-count').textContent = `${rows.length} registros observados seleccionados de ${hviReport.nfeRows.length} NFE observados en total.${undated ? ' Hay registros sin fecha; consulta todo el historial.' : ''}`
+          const empty = rows.length === 0
+          const panel = popup.querySelector('#hvi-review-panel')
+          panel.classList.toggle('border-green-300', empty)
+          panel.classList.toggle('bg-green-50', empty)
+          panel.classList.toggle('border-amber-300', !empty)
+          popup.querySelector('#hvi-actions').style.display = empty ? 'none' : ''
+          popup.querySelector('#hvi-report-text').closest('details').hidden = empty
+          popup.querySelector('#hvi-count').textContent = empty
+            ? `Sin inconsistencias HVI en el período seleccionado. ${hviReport.nfeRows.length} NFE observados en el historial.`
+            : `${rows.length} NFE observados seleccionados de ${hviReport.nfeRows.length} en el historial.${undated ? ' Hay registros sin fecha; consulta todo el historial.' : ''}`
+          const palette = { low: '#fff4b8', medium: '#ffd69e', high: '#ffc2c2' }
+          popup.querySelector('#hvi-preview').innerHTML = `<table class="text-xs border-collapse" style="white-space:nowrap"><thead><tr>${HVI_REPORT_COLUMNS.map(field => `<th class="border p-2 bg-gray-100">${field === 'PLUS_B' ? '+b' : field}</th>`).join('')}</tr></thead><tbody>${rows.map(row => `<tr>${HVI_REPORT_COLUMNS.map(field => `<td class="border p-2" title="${escapeHtml(row.observations[field]?.reason || '')}" style="${row.observations[field] ? `background:${palette[row.observations[field].severity]};font-weight:700` : ''}">${escapeHtml(row.values[field] || '-')}</td>`).join('')}</tr>`).join('')}</tbody></table>`
+          if (empty) popup.querySelector('#hvi-preview').innerHTML = ''
+          feedback.textContent = ''
+          popup.querySelector('#hvi-pdf').disabled = empty
+          popup.querySelector('#hvi-copy').disabled = empty
+        } catch (error) {
+          feedback.textContent = error.message
+          popup.querySelector('#hvi-pdf').disabled = true
+          popup.querySelector('#hvi-copy').disabled = true
+        }
+      }
+      popup.querySelector('#hvi-from')?.addEventListener('change', refreshHviPreview)
+      popup.querySelector('#hvi-to')?.addEventListener('change', refreshHviPreview)
+      popup.querySelector('#hvi-all')?.addEventListener('click', () => {
+        popup.querySelector('#hvi-from').value = ''
+        popup.querySelector('#hvi-to').value = ''
+        refreshHviPreview()
+      })
+      popup.querySelector('#hvi-pdf')?.addEventListener('click', async event => {
+        const button = event.currentTarget
+        button.disabled = true
+        try {
+          await downloadHviPdf(hviReport, getHviPeriod())
+          popup.querySelector('#hvi-copy-status').textContent = 'PDF descargado. Adjunta el archivo como documento en WhatsApp.'
+        } catch (error) {
+          popup.querySelector('#hvi-copy-status').textContent = `No se pudo generar el PDF: ${error.message}`
+        } finally { button.disabled = false }
+      })
+      popup.querySelector('#hvi-copy')?.addEventListener('click', async () => {
+        const feedback = popup.querySelector('#hvi-copy-status')
+        try {
+          if (!navigator.clipboard?.writeText) throw new Error('Portapapeles no disponible')
+          await navigator.clipboard.writeText(hviText)
+          feedback.textContent = 'Resumen copiado. Pégalo en WhatsApp y adjunta el PDF descargado.'
+        } catch {
+          const text = popup.querySelector('#hvi-report-text')
+          text.closest('details').open = true
+          text.focus()
+          text.select()
+          feedback.textContent = 'Usa Ctrl+C sobre el resumen seleccionado y adjunta el PDF.'
+        }
+      })
+      refreshHviPreview()
+      const htmlContainer = Swal.getHtmlContainer()
+      if (htmlContainer) { htmlContainer.style.maxHeight = '72vh'; htmlContainer.style.overflowY = 'auto' }
 
       // Limita el alto al viewport, pero sin forzar altura fija
       popup.style.maxHeight = '92vh'
@@ -858,7 +976,8 @@ async function applySyncColumns() {
       })
 
       if (!response.ok) {
-        throw new Error(`Error en ${warning.table}: ${response.statusText}`)
+        const failure = await response.json().catch(() => null)
+        throw new Error(failure?.error || `Error en ${warning.table}: ${response.statusText}`)
       }
 
       const data = await response.json()
@@ -870,10 +989,10 @@ async function applySyncColumns() {
     const hasErrors = results.some(r => r.errors && r.errors.length > 0)
 
     syncResult.value = {
-      success: !hasErrors && totalAdded > 0,
+      success: !hasErrors && (totalAdded > 0 || results.some(r => r.approved)),
       message: totalAdded > 0 
         ? `Se agregaron ${totalAdded} columna(s) en ${results.length} tabla(s)`
-        : 'No se agregaron columnas nuevas',
+        : results.some(r => r.approved) ? 'Formato de mezclas autorizado; se conservaron las columnas existentes' : 'No se agregaron columnas nuevas',
       columnsAdded: totalAdded,
       addedColumns: allColumns,
       reimportResult: syncOptions.value.reimport ? {
@@ -903,6 +1022,7 @@ async function fetchStatus() {
     
     if (!resStatus.ok) throw new Error('Error al obtener estado de importación')
     const freshData = await resStatus.json()
+    rejectedProductionReport.value = null
     
     if (forceAllRunning.value) {
       const completed = completedTables.value
@@ -937,6 +1057,7 @@ async function fetchStatus() {
 }
 
 async function triggerImport() {
+  if (productionBlocked.value) return
   const outdatedTables = statusList.value.filter(item => 
     item.status === 'OUTDATED' || item.status === 'NOT_IMPORTED' || item.status === 'MISSING_FILE'
   )
@@ -1015,7 +1136,10 @@ async function triggerImport() {
       clearTimeout(timeoutId)
 
       if (!res.ok) {
-        throw new Error(`HTTP ${res.status}: ${res.statusText}`)
+        const failure = await res.json().catch(() => null)
+        captureProductionRejection(failure)
+        if (failure?.delivery) await fetchStatus()
+        throw Object.assign(new Error(failure?.error || `HTTP ${res.status}: ${res.statusText}`), { delivery: failure?.delivery })
       }
 
       const data = await res.json()
@@ -1037,7 +1161,10 @@ async function triggerImport() {
               time: result.time || '-',
               success: result.success,
               mode: result.mode || '-',
-              modeReason: result.modeReason || ''
+              modeReason: result.modeReason || '',
+              validation: result.validation || null,
+              delivery: result.delivery || null,
+              error: result.error || null
             })
           })
         }
@@ -1094,6 +1221,8 @@ function getTableDisplayName(table) {
     TB_CALIDAD: 'Calidad',
     TB_CALIDAD_FIBRA: 'Calidad Fibra',
     TB_EST_MP: 'Est. Materia Prima',
+    TB_MISTURA_DETALHE: 'Detalle de mezclas Blendomat',
+    TB_ENTREGAS_TEJIDO: 'Romaneos/Entregas',
     TB_PROCESO: 'Proceso',
     TB_DEFECTOS: 'Defectos'
   }
@@ -1134,6 +1263,7 @@ function hasTableCompleted(table) {
 }
 
 async function forceImportAll() {
+  if (productionBlocked.value) return
   const result = await Swal.fire({
     title: '¿Forzar importación completa?',
     html: "Se re-importarán <strong>todas las tablas</strong>, incluso las marcadas como actualizadas.<br><br><em>Esto puede tomar varios minutos.</em>",
@@ -1197,7 +1327,10 @@ async function forceImportAll() {
       clearTimeout(timeoutId)
 
       if (!res.ok) {
-        throw new Error(`HTTP ${res.status}: ${res.statusText}`)
+        const failure = await res.json().catch(() => null)
+        captureProductionRejection(failure)
+        if (failure?.delivery) await fetchStatus()
+        throw Object.assign(new Error(failure?.error || `HTTP ${res.status}: ${res.statusText}`), { delivery: failure?.delivery })
       }
 
       const data = await res.json()
@@ -1220,7 +1353,10 @@ async function forceImportAll() {
               time: result.time || '-',
               success: result.success,
               mode: result.mode || '-',
-              modeReason: result.modeReason || ''
+              modeReason: result.modeReason || '',
+              validation: result.validation || null,
+              delivery: result.delivery || null,
+              error: result.error || null
             })
           })
         }
@@ -1260,6 +1396,7 @@ async function forceImportAll() {
 }
 
 async function forceImportTable(item) {
+  if (item.table.toLowerCase() === 'tb_produccion' && productionBlocked.value) return
   const result = await Swal.fire({
     title: `¿Forzar ${item.table}?`,
     html: `
@@ -1306,7 +1443,10 @@ async function forceImportTable(item) {
       clearTimeout(timeoutId)
       
       if (!res.ok) {
-        throw new Error(`HTTP ${res.status}: ${res.statusText}`)
+        const failure = await res.json().catch(() => null)
+        captureProductionRejection(failure)
+        if (failure?.delivery) await fetchStatus()
+        throw Object.assign(new Error(failure?.error || `HTTP ${res.status}: ${res.statusText}`), { delivery: failure?.delivery })
       }
       
       const data = await res.json()
@@ -1327,13 +1467,16 @@ async function forceImportTable(item) {
           time: elapsed.toFixed(2),
           success: true,
           mode: data.mode || '-',
-          modeReason: data.modeReason || ''
+          modeReason: data.modeReason || '',
+          validation: data.validation || null,
+          delivery: data.delivery || null
         })
         
         // Mostrar modal con resumen
         showImportSummaryModal()
       } else {
-        throw new Error(data.error || 'Error desconocido')
+        await fetchStatus()
+        throw Object.assign(new Error(data.error || 'Error desconocido'), { delivery: data.delivery })
       }
     } catch (err) {
       currentImportTable.value = null
@@ -1368,6 +1511,7 @@ async function forceImportTable(item) {
           importResults.value.push({
             table: item.table,
             rows: updated.rows_imported || 0,
+            validation: updated.validation || null,
             time: elapsed.toFixed(2),
             success: true
           })
@@ -1404,7 +1548,9 @@ async function forceImportTable(item) {
           table: item.table,
           rows: 0,
           time: '-',
-          success: false
+          success: false,
+          error: err.message,
+          delivery: err.delivery || null
         })
         
         showImportSummaryModal()

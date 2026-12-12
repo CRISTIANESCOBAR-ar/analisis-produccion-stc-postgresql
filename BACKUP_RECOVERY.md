@@ -130,11 +130,11 @@ Si prefieres crearla manualmente en Task Scheduler:
      - **Argumentos**: `-NoProfile -ExecutionPolicy Bypass -File C:\stc-produccion-v2\run-nightly-backup.ps1`
      - **Iniciar en**: `C:\stc-produccion-v2`
 
-### Retención
+### Retencion
 
-- Backups full: **7** copias en `C:` y **14** copias en `D:`
-- Backups enfocados de ensayos: **30** copias en `C:` y **60** copias en `D:`
-- Los backups más antiguos se eliminan automáticamente
+No se eliminan respaldos automaticamente. Los dumps completos se publican solo si pg_dump devuelve codigo cero y tienen marcador de finalizacion. Cada archivo genera un SHA-256; la copia a D: se compara con el original. Un fallo deja un archivo .partial para diagnostico y propaga el error a la tarea.
+
+El dump se genera dentro del contenedor (pg_dump -f) y se copia con podman cp: el pipeline de PowerShell 5.1 anteriormente agregaba BOM y convertia LF en CRLF. Si D: no esta disponible el respaldo falla (no hay copia secundaria silenciosa). Un archivo .partial NUNCA es un respaldo valido. Verificacion recomendada: restaurar en un contenedor aislado (--network none, volumen propio) y comparar conteos/hash por tabla; pruebas de scripts: `powershell -File tests\backup-scripts.tests.ps1`.
 
 ## 🔄 Restauración de Datos
 
@@ -263,3 +263,4 @@ Para cualquier duda sobre backups o recuperación, revisar este documento primer
 
 ---
 **Última actualización**: 6 de febrero de 2026
+

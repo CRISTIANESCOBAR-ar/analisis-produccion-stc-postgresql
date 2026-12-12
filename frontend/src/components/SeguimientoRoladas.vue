@@ -199,10 +199,11 @@
     </main>
     
     <!-- Modal Detalle Rolada -->
-    <div v-if="modalVisible" class="fixed inset-0 z-50 flex items-center justify-center p-1 bg-black/50 backdrop-blur-sm" @click.self="cerrarModal">
-      <div class="bg-white rounded-xl shadow-2xl w-[calc(100vw-8px)] h-[calc(100vh-8px)] flex flex-col overflow-hidden border border-slate-300">
+    <Teleport to="#app-content-modals">
+    <div v-if="modalVisible" class="rolada-modal absolute inset-0 pointer-events-auto flex items-center justify-center p-1 bg-black/50 backdrop-blur-sm" @click.self="cerrarModal">
+      <div role="dialog" aria-modal="true" aria-label="Detalle de rolada por sector" class="bg-white rounded-xl shadow-2xl w-full h-full min-h-0 flex flex-col overflow-hidden border border-slate-300">
         <!-- Header del Modal -->
-        <div class="flex items-center justify-between px-5 py-3 bg-white">
+        <div class="flex shrink-0 flex-wrap gap-2 items-center justify-between px-5 py-3 bg-white">
           <div class="flex items-center gap-4">
             <!-- Botones de navegación de sección << >> -->
             <div class="flex items-center">
@@ -909,6 +910,7 @@
         </template>
       </div>
     </div>
+    </Teleport>
   </div>
 </template>
 
@@ -3949,5 +3951,8 @@ onMounted(() => {
 </script>
 
 <style scoped>
-/* Estilos personalizados si son necesarios */
+.rolada-modal {
+  app-region: no-drag;
+  -webkit-app-region: no-drag;
+}
 </style>

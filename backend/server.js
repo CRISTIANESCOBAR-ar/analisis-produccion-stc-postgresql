@@ -1,7 +1,13 @@
+import partidasTelarRoutes from './routes/partidas-telar.mjs';
+import telaresRevisionRoutes from './routes/telares-revision.mjs';
 import hilanderiaRevisionRoutes from './routes/hilanderia-revision.mjs';
 /* eslint-env node */
 import 'dotenv/config'
 import express from 'express'
+import stockPecasRouter from './routes/stock-pecas.mjs'
+import spotCheckRouter from './routes/spot-check.mjs'
+import { buildProduccionIndigoResumenQuery } from './services/produccionIndigoResumen.mjs'
+import { misturaHeader, misturaSchemaDiff, approveMisturaSchema } from './services/misturaImport.js'
 import cors from 'cors'
 import pg from 'pg'
 import fs from 'fs'
@@ -20,6 +26,11 @@ import velocidadMaquinaRoutes from './routes/velocidad-maquina.mjs';
 import balanceTrazabilidadRoutes from './routes/balance-trazabilidad.mjs';
 import calibracionRevisoresRoutes from './routes/calibracion-revisores.mjs';
 import trazabilidadCausaRaizRoutes from './routes/trazabilidad-causa-raiz.mjs';
+import hviCorrectionsRoutes from './routes/hvi-corrections.mjs';
+import fibraOverviewRoutes from './routes/fibra-overview.mjs';
+import partePlantaRoutes from './routes/parte-planta.mjs';
+import articulosDesarrollosRouter from './routes/articulos-desarrollos.mjs';
+import { ensureHviCorrectionsSchema } from './services/hviCorrections.js';
 import {
   buildProduccionQuery,
   buildCalidadQuery,
@@ -31,6 +42,7 @@ import {
   calculateRangos
 } from './services/metricasAnalisisService.mjs';
 import { getSectorByCodDef, defectoSectorMap } from './utils/defectosSectores.mjs';
+import { getRangoRoladasIndigo } from './services/partidaTejeduriaService.mjs';
 
 const { Pool } = pg
 const app = express()
@@ -117,7 +129,15 @@ const pool = new Pool({
 })
 
 app.use('/api/database', databaseExplorerRouter(pool));
+app.use('/api/produccion/stock-pecas', stockPecasRouter(pool));
+app.use('/api/produccion/spot-check', spotCheckRouter(pool));
+app.use('/api/produccion/hvi-corrections', hviCorrectionsRoutes(pool));
+app.use('/api/produccion/fibra-overview', fibraOverviewRoutes(pool));
+app.use('/api/produccion/parte-planta', partePlantaRoutes(pool));
+app.use('/api/produccion/partidas-telar', partidasTelarRoutes(pool));
+app.use('/api/produccion/telares-revision', telaresRevisionRoutes(pool));
 app.use('/api/produccion/hilanderia-revision', hilanderiaRevisionRoutes(pool));
+app.use('/api/produccion/articulos-desarrollos', articulosDesarrollosRouter(pool));
 
 function hrMs() {
   return Number(process.hrtime.bigint()) / 1_000_000
@@ -616,7 +636,7 @@ app.get('/api/inventory/lote-fiac-reference-summary', async (req, res) => {
         SUM(${classifNumeric} * ${parseNumCol('"PESO"')})
           / NULLIF(SUM(CASE WHEN ${classifNumeric} IS NOT NULL THEN ${parseNumCol('"PESO"')} END), 0)
                                                    AS "classif_prom"
-      FROM tb_calidad_fibra
+      FROM vw_calidad_fibra_efectiva
       WHERE "MISTURA" IS NOT NULL
         AND TRIM("MISTURA") != ''
         AND "TIPO_MOV" = 'MIST'
@@ -2819,7 +2839,7 @@ app.get('/api/calidad/pontos-por-rolada', async (req, res) => {
             ${sqlParseNumber('"TrAR"')} AS "TrAR", ${sqlParseNumber('"TRID"')} AS "TRID",
             "COR",
             CASE WHEN "PESO" IS NULL OR "PESO" = '' THEN 0 ELSE CAST(REPLACE(REPLACE("PESO", '.', ''), ',', '.') AS NUMERIC) END AS "PESO"
-          FROM tb_calidad_fibra
+          FROM vw_calidad_fibra_efectiva
           WHERE "TIPO_MOV" = 'MIST' AND "MISTURA" IS NOT NULL
             AND CAST(NULLIF(regexp_replace("LOTE_FIAC", '[^0-9]', '', 'g'), '') AS INTEGER)::TEXT = ANY($1::text[])
         `
@@ -5006,8 +5026,8 @@ app.get('/api/calidad-fibra', async (req, res) => {
     const result = await query(`
       SELECT "LOTE_FIAC", "PESO", "MISTURA", "SEQ", "DT_ENTRADA_PROD", "HR_ENTRADA_PROD",
              "SCI", "MST", "MIC", "MAT", "UHML", "UI", "SF", 
-             "STR", "ELG", "RD", "PLUS_B", "TIPO", "TrCNT", "TrAR", "TRID"
-      FROM tb_CALIDAD_FIBRA
+             "STR", "ELG", "RD", "PLUS_B", "TIPO", "TrCNT", "TrAR", "TRID", _hvi_corrections
+      FROM vw_calidad_fibra_efectiva
       WHERE "LOTE_FIAC" IS NOT NULL AND "LOTE_FIAC" != ''
         AND "TIPO_MOV" = 'MIST'
       ORDER BY "MISTURA", "SEQ"
@@ -5034,7 +5054,7 @@ app.get('/api/golden-batch/summary', async (req, res) => {
         ROUND(AVG("STR"), 1) as str, 
         ROUND(AVG("MIC"), 2) as mic, 
         ROUND(AVG("RU_105"), 1) as rot_urd 
-      FROM view_golden_batch_data 
+      FROM view_golden_batch_data_hvi_efectiva
       GROUP BY 1 
       ORDER BY MIN("EFIC_TEJ") DESC
     `, [], 'GoldenBatchSummary')
@@ -5073,7 +5093,7 @@ app.get('/api/golden-batch/points', async (req, res) => {
         "SCI", 
         "STR", 
         "MIC"
-      FROM view_golden_batch_data 
+      FROM view_golden_batch_data_hvi_efectiva
       ORDER BY "DATA" DESC
     `, [], 'GoldenBatchPoints')
     console.log('>>> [GOLDEN BATCH] Points Rows:', result.rows.length);
@@ -5497,14 +5517,7 @@ app.get('/api/produccion-indigo-resumen', async (req, res) => {
     if (!fecha_inicio || !fecha_fin) return res.status(400).json({ error: 'fecha_inicio y fecha_fin requeridos' })
     const fechaInicio = dateVariants(fecha_inicio).iso
     const fechaFin = dateVariants(fecha_fin).iso
-    const sql = `
-      SELECT "S" AS "S", COUNT(*)::int AS "count"
-      FROM tb_produccion
-      WHERE "SELETOR" = 'INDIGO'
-        AND ${sqlParseDate('"DT_BASE_PRODUCAO"')} BETWEEN $1::date AND $2::date
-      GROUP BY "S"
-      ORDER BY "S"
-    `
+    const sql = buildProduccionIndigoResumenQuery()
     const result = await query(sql, [fechaInicio, fechaFin], 'produccion-indigo-resumen')
     res.json({ s_valores: result.rows })
   } catch (err) {
@@ -5993,7 +6006,7 @@ app.get('/api/seguimiento-roladas-fibra', async (req, res) => {
             WHEN "PESO" IS NULL OR "PESO" = '' THEN 0
             ELSE CAST(REPLACE(REPLACE("PESO", '.', ''), ',', '.') AS NUMERIC)
           END AS "PESO"
-        FROM tb_calidad_fibra
+        FROM vw_calidad_fibra_efectiva
         WHERE "TIPO_MOV" = 'MIST'
           AND "MISTURA" IS NOT NULL
           AND CAST(NULLIF(regexp_replace("LOTE_FIAC", '[^0-9]', '', 'g'), '') AS INTEGER)::TEXT = ANY($1::text[])
@@ -6213,7 +6226,7 @@ app.get('/api/hvi-estadisticas-mezcla', async (req, res) => {
         ${sqlParseNumber('"TrAR"')} AS "TrAR",
         ${sqlParseNumber('"TRID"')} AS "TRID",
         ${sqlParseNumber('"PESO"')} AS PESO
-      FROM tb_calidad_fibra
+      FROM vw_calidad_fibra_efectiva
       WHERE "TIPO_MOV" = 'MIST'
         AND ${sqlParseDate('"DT_ENTRADA_PROD"')} BETWEEN $1::date AND $2::date
     `
@@ -6288,7 +6301,7 @@ app.get('/api/calidad-fibra-mistura', async (req, res) => {
         ${sqlParseNumber('"TrAR"')} AS "TrAR",
         ${sqlParseNumber('"TRID"')} AS "TRID",
         ${sqlParseNumber('"PESO"')} AS PESO
-      FROM tb_calidad_fibra
+      FROM vw_calidad_fibra_efectiva
       WHERE "TIPO_MOV" = 'MIST' AND ("MISTURA" = $1 OR "MISTURA" = $2)
     `
 
@@ -6482,7 +6495,7 @@ app.get('/api/metricas-diarias-fibra', async (req, res) => {
           ${sqlParseNumber('"ELG"')} AS ELG,
           ${sqlParseNumber('"RD"')} AS RD,
           ${sqlParseNumber('"PLUS_B"')} AS PLUS_B
-        FROM tb_calidad_fibra
+        FROM vw_calidad_fibra_efectiva
         WHERE "TIPO_MOV" = 'MIST'
           AND ${sqlParseDate('"DT_ENTRADA_PROD"')} BETWEEN $1::date AND $2::date
       )
@@ -6854,7 +6867,7 @@ app.post('/api/produccion/import/update-outdated', async (req, res) => {
     })
   } catch (err) {
     console.error('Error en update-outdated:', err)
-    res.status(500).json({ error: err.message })
+    res.status(err.status || 500).json({ error: err.message, productionValidation: err.productionValidation || null })
   }
 })
 
@@ -6888,7 +6901,7 @@ app.post('/api/produccion/import/force-table', async (req, res) => {
     res.json(result)
   } catch (err) {
     console.error(`Error forzando importación:`, err)
-    res.status(500).json({ error: err.message })
+    res.status(err.status || 500).json({ error: err.message, delivery: err.delivery || null, productionValidation: err.productionValidation || null })
   }
 })
 
@@ -6916,7 +6929,7 @@ app.post('/api/produccion/import-all', async (req, res) => {
     })
   } catch (err) {
     console.error('Error en import-all:', err)
-    res.status(500).json({ error: err.message })
+    res.status(err.status || 500).json({ error: err.message, productionValidation: err.productionValidation || null })
   }
 })
 
@@ -6947,7 +6960,7 @@ app.post('/api/produccion/import/force-all', async (req, res) => {
     })
   } catch (err) {
     console.error('Error en force-all:', err)
-    res.status(500).json({ error: err.message })
+    res.status(err.status || 500).json({ error: err.message, productionValidation: err.productionValidation || null })
   }
 })
 
@@ -6966,9 +6979,20 @@ app.get('/api/produccion/import/column-warnings', async (req, res) => {
       const nowIso = new Date().toISOString()
 
       for (const item of status) {
+        // Typed delivery mapping owns its schema; generic TEXT synchronization
+        // must not bypass validation or try to read an XLSX as CSV.
+        if (item.table === 'tb_entregas_tejido') continue
         if (!item?.csvPath) continue
         if (item.status === 'MISSING_FILE' || item.status === 'ERROR') continue
         if (!fs.existsSync(item.csvPath)) continue
+        if(item.table === 'tb_mistura_detalhe') {
+          const diff=await misturaSchemaDiff(client,misturaHeader(fs.readFileSync(item.csvPath)))
+          if(diff.hasDifferences) {
+            warnings.push({id:`${item.table}-${Date.now()}`,table:item.table,csvPath:item.csvPath,timestamp:nowIso,...diff,requiresApproval:true})
+            await maybeInsertWarningHistory({tableName:item.table,csvPath:item.csvPath,extraColumns:diff.extraColumns,missingColumns:diff.missingColumns})
+          }
+          continue
+        }
 
         let rawLine
         try {
@@ -7047,7 +7071,7 @@ app.post('/api/produccion/import/:table', async (req, res) => {
     res.json(result)
   } catch (err) {
     console.error(`Error importando ${req.params.table}:`, err)
-    res.status(500).json({ error: err.message })
+    res.status(err.status || 500).json({ error: err.message, delivery: err.delivery || null, productionValidation: err.productionValidation || null })
   }
 })
 
@@ -7062,6 +7086,14 @@ app.post('/api/produccion/schema/sync-columns', async (req, res) => {
 
   if (!table) return res.status(400).json({ error: 'table requerido' })
   if (!csvPath) return res.status(400).json({ error: 'csvPath requerido' })
+  if (table === 'tb_entregas_tejido') return res.status(400).json({error:'Romaneos/Entregas utiliza un esquema tipado validado; cargar desde el importador habitual.'})
+  if(table === 'tb_mistura_detalhe') {
+    try {
+      const result=await approveMisturaSchema(pool,csvPath)
+      const reimportResult=reimport?await importCSV(pool,table,csvPath):null
+      return res.json({success:true,...result,reimportResult})
+    }catch(err){return res.status(400).json({error:err.message})}
+  }
 
   try {
     await ensureSyncHistoryTables()
@@ -7454,7 +7486,7 @@ app.get('/api/detalle-mistura/:loteFiac', async (req, res) => {
         ${sqlParseNumber('"TrCNT"')} AS "TrCNT",
         ${sqlParseNumber('"TrAR"')} AS "TrAR",
         ${sqlParseNumber('"TRID"')} AS "TRID"
-      FROM tb_calidad_fibra
+      FROM vw_calidad_fibra_efectiva
       WHERE "LOTE_FIAC" = $1
         AND "TIPO_MOV" = 'MIST'
         AND "PRODUTOR" IS NOT NULL
@@ -7930,6 +7962,23 @@ function linearRegression(x, y) {
     r2: parseFloat((r * r).toFixed(4))
   };
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// GET /api/produccion/partida-tejeduria/rango-roladas
+// Retorna la rolada mínima y máxima registrada en ÍNDIGO y sus fechas de producción
+// ─────────────────────────────────────────────────────────────────────────────
+app.get('/api/produccion/partida-tejeduria/rango-roladas', async (req, res) => {
+  try {
+    const result = await getRangoRoladasIndigo(pool);
+    if (!result.success) {
+      return res.status(500).json({ error: result.error });
+    }
+    res.json(result.data);
+  } catch (err) {
+    console.error('Error /api/produccion/partida-tejeduria/rango-roladas:', err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
 
 // ─────────────────────────────────────────────────────────────────────────────
 // GET /api/produccion/partida-tejeduria
@@ -8544,7 +8593,7 @@ app.get('/api/correlacion/mezcla-hilo', async (req, res) => {
           ROUND(AVG(REPLACE("MIC",  ',', '.')::numeric), 3)          AS mic_avg,
           ROUND(AVG(REPLACE("UHML", ',', '.')::numeric), 2)          AS uhml_avg,
           COUNT(*)                                                   AS fardos
-        FROM tb_calidad_fibra
+        FROM vw_calidad_fibra_efectiva
         WHERE "TIPO_MOV" = 'MIST'
           AND "LOTE_FIAC" ~ '^\\d+$'
           AND "STR"  ~ '^[0-9][0-9,\\.]*$'
@@ -8744,7 +8793,7 @@ app.get('/api/dashboard/mezcla-lotes', async (req, res) => {
                       SELECT 
                           NULLIF(TRIM(COALESCE(t2."TP", '') || ' ' || COALESCE(t2."CLASSIFIC", '')), '') AS grado,
                           SUM(CAST(REPLACE(REPLACE(COALESCE(t2."PESO", '0'), '.', ''), ',', '.') AS NUMERIC)) AS peso_grado
-                      FROM tb_calidad_fibra t2
+                      FROM vw_calidad_fibra_efectiva t2
                       WHERE t2."TIPO_MOV" = 'MIST'
                         AND CAST(NULLIF(regexp_replace(t2."LOTE_FIAC", '[^0-9]', '', 'g'), '') AS INTEGER) = CAST(NULLIF(regexp_replace("LOTE_FIAC", '[^0-9]', '', 'g'), '') AS INTEGER)
                         AND NULLIF(TRIM(COALESCE(t2."TP", '') || ' ' || COALESCE(t2."CLASSIFIC", '')), '') IS NOT NULL
@@ -8763,7 +8812,7 @@ app.get('/api/dashboard/mezcla-lotes', async (req, res) => {
                       SELECT 
                           NULLIF(TRIM(COALESCE(t2."CORTEZA", '')), '') AS grado,
                           SUM(CAST(REPLACE(REPLACE(COALESCE(t2."PESO", '0'), '.', ''), ',', '.') AS NUMERIC)) AS peso_grado
-                      FROM tb_calidad_fibra t2
+                      FROM vw_calidad_fibra_efectiva t2
                       WHERE t2."TIPO_MOV" = 'MIST'
                         AND CAST(NULLIF(regexp_replace(t2."LOTE_FIAC", '[^0-9]', '', 'g'), '') AS INTEGER) = CAST(NULLIF(regexp_replace("LOTE_FIAC", '[^0-9]', '', 'g'), '') AS INTEGER)
                         AND NULLIF(TRIM(COALESCE(t2."CORTEZA", '')), '') IS NOT NULL
@@ -8777,7 +8826,7 @@ app.get('/api/dashboard/mezcla-lotes', async (req, res) => {
                    ELSE 0 END) AS n_fardos,
           -- Secuencias distintas que ya ingresaron (DT_ENTRADA_PROD no nulo)
           COUNT(DISTINCT CASE WHEN "DT_ENTRADA_PROD" IS NOT NULL AND "DT_ENTRADA_PROD" <> '' THEN "SEQ" END) AS n_secuencias
-        FROM tb_calidad_fibra
+        FROM vw_calidad_fibra_efectiva
         WHERE "TIPO_MOV" = 'MIST'
           AND "LOTE_FIAC" ~ '[0-9]'
           AND CAST(NULLIF(regexp_replace("LOTE_FIAC", '[^0-9]', '', 'g'), '') AS INTEGER) = ANY($1::integer[])
@@ -8992,7 +9041,7 @@ app.get('/api/dashboard/mezcla-lotes', async (req, res) => {
                  THEN ROUND(REPLACE("QTDE"::text, ',', '.')::numeric)::integer
                  ELSE 0 END) AS fardos_consumidos,
         COUNT(DISTINCT CASE WHEN "DT_ENTRADA_PROD" IS NOT NULL AND "DT_ENTRADA_PROD" <> '' THEN "SEQ" END) AS secuencias
-      FROM tb_calidad_fibra
+      FROM vw_calidad_fibra_efectiva
       WHERE "TIPO_MOV" = 'MIST'
         AND "LOTE_FIAC" ~ '[0-9]'
         AND CAST(NULLIF(regexp_replace("LOTE_FIAC", '[^0-9]', '', 'g'), '') AS INTEGER) = ANY($1::integer[])
@@ -11488,6 +11537,7 @@ async function startServer() {
 
     if (lastErr) throw lastErr
     console.log('✓ Conexión a PostgreSQL exitosa')
+    await ensureHviCorrectionsSchema(pool)
 
     // Sincronizar secuencias para evitar errores de llave duplicada
     await syncSequences().catch((e) => console.warn('syncSequences falló:', e.message))

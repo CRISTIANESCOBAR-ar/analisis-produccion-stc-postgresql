@@ -12,6 +12,7 @@ export function construirPayloadEvidencia(input = {}) {
     ventanas: {
       ancla,
       observacion: input.ventanas?.observacion || [],
+      oe: input.ventanas?.oe || null,
       referenciaNoble: input.ventanas?.referenciaNoble || ['2025-01-01', '2025-10-31'],
       madurezDias: input.ventanas?.madurezDias || 9
     },

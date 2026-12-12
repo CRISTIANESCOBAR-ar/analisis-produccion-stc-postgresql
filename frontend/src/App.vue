@@ -2,9 +2,15 @@
   <div class="h-screen flex flex-col bg-gray-50 overflow-hidden">
     <TitleBarCommandPalette v-if="!isEmbeddedMode" />
     <div class="flex-1 flex flex-row overflow-hidden relative">
+      <!-- Los modales de contenido quedan fuera de la barra de título de la PWA. -->
+      <div id="app-content-modals" class="absolute inset-0 z-50 pointer-events-none" />
       <SidebarCompact v-if="!isEmbeddedMode" />
       <main class="main-scroll flex-1 overflow-auto relative">
-        <router-view />
+        <router-view v-slot="{ Component }">
+          <KeepAlive include="ParteDiarioPlanta">
+            <component :is="Component" />
+          </KeepAlive>
+        </router-view>
       </main>
     </div>
   </div>

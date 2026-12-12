@@ -1,0 +1,2 @@
+SELECT processo,count(*) registros FROM tb_paradas WHERE ltrim(trim(filial),'0')='5' AND (ltrim(trim(maquina),'0')='50408' OR upper(processo) LIKE '%OPEN%' OR upper(processo) LIKE '%FIAC%') AND to_date(data_base,'DD/MM/YYYY') BETWEEN '2026-11-06' AND '2026-11-24' GROUP BY 1;
+SELECT data_base,turno,maquina,processo,hora_inicio,hora_final,duracao,motivo,desc_motivo,desc_causa FROM tb_paradas WHERE ltrim(trim(filial),'0')='5' AND ltrim(trim(maquina),'0')='50408' AND to_date(data_base,'DD/MM/YYYY') BETWEEN '2026-11-06' AND '2026-11-24';

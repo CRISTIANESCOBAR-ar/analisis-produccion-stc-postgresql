@@ -1,92 +1,36 @@
 <template>
-  <div class="titlebar-container flex items-center justify-between bg-slate-900 text-white select-none shrink-0 z-50 px-3">
-    <!-- Left: Brand / History Navigation (Slack style) -->
-    <div class="flex items-center gap-2 titlebar-left shrink-0">
-      <div class="flex items-center gap-0.5 nav-buttons">
-        <button 
-          @click="goBack" 
-          title="Atrás" 
-          class="p-1.5 text-slate-400 hover:text-white hover:bg-slate-700 rounded transition-colors"
-        >
-          <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M15 19l-7-7 7-7" />
-          </svg>
-        </button>
-        <button 
-          @click="goForward" 
-          title="Adelante" 
-          class="p-1.5 text-slate-400 hover:text-white hover:bg-slate-700 rounded transition-colors"
-        >
-          <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M9 5l7 7-7 7" />
-          </svg>
-        </button>
+  <header ref="barRef" class="titlebar-container" :class="{ 'overlay-active': overlayVisible, 'palette-open': isOpen }" :style="barStyle" aria-label="Navegación de vistas">
+    <div class="titlebar-left">
+      <div class="nav-buttons">
+        <button type="button" aria-label="Atrás" title="Atrás" @click="router.back()">‹</button>
+        <button type="button" aria-label="Adelante" title="Adelante" @click="router.forward()">›</button>
       </div>
-      <span class="titlebar-font text-[13px] font-semibold text-slate-400 tracking-wide hidden sm:inline leading-none">Santana STC</span>
+      <span class="titlebar-brand">Santana STC</span>
     </div>
-
-    <!-- Center: Search Bar -->
-    <div ref="searchContainerRef" class="search-container relative w-full max-w-md mx-2">
-      <!-- Search Input -->
-      <div
-        class="search-input flex items-center bg-slate-800/80 hover:bg-slate-700/80 rounded px-2.5 cursor-text transition-colors border border-slate-700/60 focus-within:border-blue-500 focus-within:bg-slate-900 search-input-height"
-        @click="openPalette"
-      >
-        <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-slate-400 mr-2 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-        </svg>
-        <input
-          ref="searchInput"
-          type="text"
-          v-model="searchQuery"
-          placeholder="Buscar lotes, partidas, vistas... (Ctrl+K)"
-          class="titlebar-font bg-transparent border-none outline-none text-slate-200 w-full placeholder-slate-500 text-[13px] leading-none"
-          @keydown.down.prevent="navigateResults(1)"
-          @keydown.up.prevent="navigateResults(-1)"
-          @keydown.enter.prevent="selectResult"
-          @keydown.esc="closePalette"
-          @focus="isOpen = true"
-          @blur="handleBlur"
-        />
-        <div class="titlebar-font text-[11px] text-slate-500 ml-2 shrink-0 border border-slate-600/50 rounded px-1.5 py-0.5 leading-tight bg-slate-800/50 hidden sm:block">Ctrl K</div>
-      </div>
+    <div ref="searchContainerRef" class="search-container" @click="openPalette">
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg>
+      <input ref="searchInput" v-model="searchQuery" class="palette-input" type="text" placeholder="Buscar una vista…" aria-label="Buscar una vista" role="combobox" aria-autocomplete="list" :aria-expanded="isOpen" aria-controls="view-search-results" :aria-activedescendant="isOpen && filteredResults.length ? `view-result-${selectedIndex}` : undefined" autocomplete="off" spellcheck="false" @focus="openPalette" @blur="handleSearchBlur" @keydown.down.prevent="navigateResults(1)" @keydown.up.prevent="navigateResults(-1)" @keydown.enter.prevent="selectResult" @keydown.esc.stop.prevent="closePalette" @keydown.tab="closePalette(false)" />
+      <kbd>Ctrl K</kbd>
     </div>
+    <div class="titlebar-spacer">
+      <button v-if="showOverlayGuide" type="button" class="overlay-guide-button" @click="showGuide = !showGuide" :aria-expanded="showGuide">Integrar barra de título</button>
+    </div>
+  </header>
+  <div v-if="showGuide && showOverlayGuide" class="overlay-guide" role="status">
+    Para integrar el buscador, pulsa la flecha hacia arriba junto a los controles de la ventana (a la izquierda del icono de extensiones).
+    Esa opción oculta el título nativo y habilita la barra de la app. Recargar la página no cambia esa preferencia del navegador.
+    <button type="button" @click="showGuide = false" aria-label="Cerrar indicación">Cerrar</button>
   </div>
-
-  <!-- Dropdown Results: Teleported to body so overflow:hidden doesn't clip it -->
   <Teleport to="body">
-    <div 
-      v-if="isOpen && filteredResults.length > 0" 
-      class="fixed bg-white border border-slate-200 rounded-lg shadow-2xl overflow-hidden dropdown-no-drag z-50"
-      :style="dropdownStyle"
-    >
-      <ul class="max-h-[60vh] overflow-y-auto py-1">
-        <li 
-          v-for="(result, index) in filteredResults" 
-          :key="result.path"
-          @mousedown.prevent="goToRoute(result.path)"
-          @mouseenter="selectedIndex = index"
-          :class="[
-            'px-4 py-2.5 text-sm cursor-pointer flex items-center justify-between transition-colors',
-            selectedIndex === index ? 'bg-blue-50 text-blue-700' : 'text-slate-700 hover:bg-slate-50'
-          ]"
-        >
-          <div class="flex items-center">
-            <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 mr-3 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
-            </svg>
-            <span class="font-medium">{{ result.title }}</span>
-          </div>
-          <span class="text-xs font-semibold text-slate-400 px-2 py-0.5 bg-slate-100 rounded-full" v-if="result.group">{{ result.group }}</span>
+    <div v-if="isOpen" ref="dropdownRef" class="view-search-dropdown" :style="dropdownStyle">
+      <div class="results-heading">{{ searchQuery.trim() ? 'Vistas encontradas' : recentViews.length ? 'Recientes y otras vistas' : 'Ir a una vista' }}</div>
+      <ul id="view-search-results" role="listbox" aria-label="Vistas" class="results-list">
+        <li v-for="(result, index) in filteredResults" :id="`view-result-${index}`" :key="result.path" role="option" :aria-selected="selectedIndex === index" :class="{ selected: selectedIndex === index }" @pointerdown.prevent="goToRoute(result.path)" @mouseenter="selectedIndex = index">
+          <span class="result-title">{{ result.title }}</span><span class="result-group">{{ result.group }}</span>
         </li>
       </ul>
-    </div>
-    <div 
-      v-else-if="isOpen && searchQuery.length > 0" 
-      class="fixed bg-white border border-slate-200 rounded-lg shadow-2xl overflow-hidden p-6 text-center text-slate-500 text-sm dropdown-no-drag z-50"
-      :style="dropdownStyle"
-    >
-      No se encontraron resultados para <strong class="text-slate-700">"{{ searchQuery }}"</strong>
+      <p v-if="!filteredResults.length" class="no-results">No hay vistas para “{{ searchQuery }}”.</p>
+      <div class="results-footer">↑ ↓ para elegir · Enter para abrir · Esc para cerrar</div>
     </div>
   </Teleport>
 </template>
@@ -94,199 +38,149 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import { buildViewCatalog, searchViews, readRecentViews, RECENT_VIEWS_KEY } from '../utils/viewSearch.js'
 
 const router = useRouter()
-const searchInput = ref(null)
-const searchContainerRef = ref(null)
-const searchQuery = ref('')
-const isOpen = ref(false)
-const selectedIndex = ref(0)
-const dropdownPos = ref({ top: 0, left: 0, width: 0 })
-
-// Recalculate dropdown position when opening
-watch(isOpen, (val) => {
-  if (val) {
-    nextTick(updateDropdownPos)
-  }
+const barRef = ref(null), searchInput = ref(null), searchContainerRef = ref(null), dropdownRef = ref(null)
+const searchQuery = ref(''), isOpen = ref(false), selectedIndex = ref(0), recentViews = ref([])
+const overlayVisible = ref(false), overlayRect = ref(null)
+const installedMode = ref(false), overlaySupported = ref(false), showGuide = ref(false)
+const showOverlayGuide = computed(() => installedMode.value && overlaySupported.value && !overlayVisible.value)
+const dropdownPos = ref({ top: 52, left: 8, width: 400 })
+let overlay, observer, frame
+const searchableRoutes = computed(() => buildViewCatalog(router.getRoutes()))
+const filteredResults = computed(() => searchViews(searchableRoutes.value, searchQuery.value, recentViews.value))
+const dropdownStyle = computed(() => ({ top: `${dropdownPos.value.top}px`, left: `${dropdownPos.value.left}px`, width: `${dropdownPos.value.width}px` }))
+const barStyle = computed(() => {
+  if (!overlayVisible.value || !overlayRect.value) return {}
+  const rect = overlayRect.value
+  return { paddingLeft: `${Math.max(12, rect.x)}px`, paddingRight: `${Math.max(12, window.innerWidth - rect.x - rect.width)}px`, height: `${Math.max(52, rect.y + rect.height)}px` }
 })
-
 function updateDropdownPos() {
   if (!searchContainerRef.value) return
   const rect = searchContainerRef.value.getBoundingClientRect()
-  dropdownPos.value = {
-    top: rect.bottom + 4,
-    left: rect.left,
-    width: rect.width
-  }
+  const width = Math.min(Math.max(rect.width, 300), Math.max(0, window.innerWidth - 16))
+  dropdownPos.value = { top: rect.bottom + 6, left: Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)), width }
 }
-
-const dropdownStyle = computed(() => ({
-  top: `${dropdownPos.value.top}px`,
-  left: `${dropdownPos.value.left}px`,
-  width: `${dropdownPos.value.width}px`,
-  zIndex: 9999
-}))
-
-// Extract searchable routes
-const searchableRoutes = computed(() => {
-  const routes = router.options.routes || []
-  return routes
-    .filter(r => r.meta && r.meta.title) // Only routes with titles
-    .map(r => ({
-      path: r.path,
-      title: r.meta.title,
-      keywords: r.meta.keywords || [],
-      isRoute: true,
-      group: getRouteGroup(r.path)
-    }))
-})
-
-function getRouteGroup(path) {
-  if (path.includes('resumen') || path.includes('hvi') || path.includes('ensayos')) return 'Laboratorio'
-  if (path.includes('tejeduria') || path.includes('calidad') || path.includes('revisor') || path.includes('pontos')) return 'Calidad'
-  if (path.includes('indigo') || path.includes('rolada')) return 'Índigo'
-  return 'Módulo'
-}
-
-const filteredResults = computed(() => {
-  if (!searchQuery.value) {
-    // Show a few default useful routes if empty but open
-    return searchableRoutes.value.slice(0, 5)
-  }
-  
-  const query = searchQuery.value.toLowerCase().trim()
-  
-  return searchableRoutes.value.filter(route => {
-    const matchTitle = route.title.toLowerCase().includes(query)
-    const matchPath = route.path.toLowerCase().includes(query)
-    const matchKeywords = route.keywords.some(kw => kw.toLowerCase().includes(query))
-    return matchTitle || matchPath || matchKeywords
-  }).slice(0, 10) // Limit to 10 results
-})
-
-// Keyboard shortcuts Ctrl+K
-const handleGlobalKeydown = (e) => {
-  if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
-    e.preventDefault()
-    openPalette()
-  }
-}
-
-onMounted(() => {
-  window.addEventListener('keydown', handleGlobalKeydown)
-  window.addEventListener('resize', updateDropdownPos)
-})
-
-onUnmounted(() => {
-  window.removeEventListener('keydown', handleGlobalKeydown)
-  window.removeEventListener('resize', updateDropdownPos)
-})
-
-const openPalette = () => {
-  isOpen.value = true
-  nextTick(() => {
-    updateDropdownPos()
-    if (searchInput.value) {
-      searchInput.value.focus()
-    }
+function scheduleLayout() {
+  if (frame) cancelAnimationFrame(frame)
+  frame = requestAnimationFrame(() => {
+    frame = null
+    overlayVisible.value = !!overlay?.visible
+    installedMode.value = ['standalone', 'window-controls-overlay'].some(mode => window.matchMedia?.(`(display-mode: ${mode})`).matches)
+    overlayRect.value = overlayVisible.value ? overlay.getTitlebarAreaRect() : null
+    if (overlayVisible.value) showGuide.value = false
+    nextTick(updateDropdownPos)
   })
 }
-
-const closePalette = () => {
+function remember(path) {
+  if (!searchableRoutes.value.some(view => view.path === path)) return
+  recentViews.value = [path, ...recentViews.value.filter(item => item !== path)].slice(0, 8)
+  try { localStorage.setItem(RECENT_VIEWS_KEY, JSON.stringify(recentViews.value)) } catch { /* Navegación disponible sin almacenamiento. */ }
+}
+function openPalette() {
+  if (!isOpen.value) { isOpen.value = true; selectedIndex.value = 0 }
+  nextTick(() => {
+    if (!isOpen.value) return
+    updateDropdownPos(); searchInput.value?.focus()
+  })
+}
+function closePalette(blur = true) {
   isOpen.value = false
-  if (searchInput.value) {
-    searchInput.value.blur()
-  }
+  if (blur) searchInput.value?.blur()
 }
-
-const handleBlur = () => {
-  // Timeout to allow click on results before closing
-  setTimeout(() => {
-    isOpen.value = false
-  }, 150)
-}
-
-const navigateResults = (direction) => {
-  if (!isOpen.value) {
-    openPalette()
-    return
-  }
-  
+function navigateResults(direction) {
+  if (!isOpen.value) { openPalette(); return }
   const total = filteredResults.value.length
-  if (total === 0) return
-  
-  selectedIndex.value = (selectedIndex.value + direction + total) % total
+  if (total) selectedIndex.value = (selectedIndex.value + direction + total) % total
 }
-
-const selectResult = () => {
-  if (!isOpen.value || filteredResults.value.length === 0) return
+async function goToRoute(path) {
+  const failure = await router.push(path)
+  if (!failure || router.currentRoute.value.path === path) remember(path)
+  closePalette(); searchQuery.value = ''; selectedIndex.value = 0
+}
+function selectResult() {
   const result = filteredResults.value[selectedIndex.value]
-  if (result) {
-    goToRoute(result.path)
+  if (isOpen.value && result) goToRoute(result.path)
+}
+function handleGlobalKeydown(event) {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && !event.isComposing) {
+    event.preventDefault(); openPalette()
   }
 }
-
-const goToRoute = (path) => {
-  router.push(path)
-  closePalette()
-  searchQuery.value = ''
-  selectedIndex.value = 0
+function handleOutside(event) {
+  const path = event.composedPath?.() || []
+  const inside = element => element && (path.includes(element) || element.contains(event.target))
+  if (!inside(searchContainerRef.value) && !inside(dropdownRef.value)) closePalette()
 }
-
-const goBack = () => {
-  if (window.history.length > 1) {
-    router.back()
-  }
+function handleWindowBlur() { closePalette() }
+function handleSearchBlur(event) {
+  // La barra nativa puede quitar foco sin emitir pointerdown dentro del DOM.
+  if (!dropdownRef.value?.contains(event.relatedTarget)) closePalette(false)
 }
-
-const goForward = () => {
-  router.forward()
-}
+watch(searchQuery, () => { selectedIndex.value = 0 })
+watch(filteredResults, () => { selectedIndex.value = Math.min(selectedIndex.value, Math.max(0, filteredResults.value.length - 1)) })
+watch(selectedIndex, () => nextTick(() => dropdownRef.value?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest' })))
+watch(() => router.currentRoute.value.path, path => { remember(path); closePalette(false) })
+onMounted(() => {
+  try { recentViews.value = readRecentViews(window.localStorage) } catch { recentViews.value = [] }
+  remember(router.currentRoute.value.path)
+  overlay = navigator.windowControlsOverlay
+  overlaySupported.value = !!overlay
+  overlay?.addEventListener('geometrychange', scheduleLayout)
+  window.addEventListener('keydown', handleGlobalKeydown)
+  window.addEventListener('resize', scheduleLayout)
+  document.addEventListener('pointerdown', handleOutside, true)
+  document.addEventListener('click', handleOutside, true)
+  window.addEventListener('blur', handleWindowBlur)
+  if (typeof ResizeObserver !== 'undefined') { observer = new ResizeObserver(updateDropdownPos); observer.observe(searchContainerRef.value) }
+  scheduleLayout()
+})
+onUnmounted(() => {
+  overlay?.removeEventListener('geometrychange', scheduleLayout)
+  window.removeEventListener('keydown', handleGlobalKeydown)
+  window.removeEventListener('resize', scheduleLayout)
+  document.removeEventListener('pointerdown', handleOutside, true)
+  document.removeEventListener('click', handleOutside, true)
+  window.removeEventListener('blur', handleWindowBlur)
+  observer?.disconnect()
+  if (frame) cancelAnimationFrame(frame)
+})
 </script>
 
 <style scoped>
-/* Segoe UI font stack for native Windows feel */
-.titlebar-font {
-  font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
-}
-
-/* WCO Standard properties */
-.titlebar-container {
-  font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
-  height: env(titlebar-area-height, 52px);
-  max-height: env(titlebar-area-height, 52px);
-  overflow: hidden;
-  padding-left: max(env(titlebar-area-x, 0px), 12px);
-  padding-right: max(calc(100vw - env(titlebar-area-width, 100vw) - env(titlebar-area-x, 0px)), 12px);
-  width: 100%;
-  box-sizing: border-box;
-  -webkit-app-region: drag;
-}
-
-/* Search input fills most of the titlebar height */
-.search-input-height {
-  height: calc(env(titlebar-area-height, 52px) - 8px);
-  max-height: 40px;
-}
-
-/* Elements that must remain clickable */
-.search-input,
-.nav-buttons,
-.dropdown-no-drag {
-  -webkit-app-region: no-drag;
-}
-
-/* In normal browser mode (not installed PWA), increased height by 30% (44px -> 57px) */
-@media (display-mode: browser) {
-  .titlebar-container {
-    height: 57px;
-    max-height: 57px;
-    padding-left: 12px;
-    padding-right: 12px;
-  }
-  .search-input-height {
-    height: 39px;
-    max-height: 39px;
-  }
-}
+.titlebar-container { height: 52px; min-height: 52px; box-sizing: border-box; display: grid; grid-template-columns: minmax(64px, 1fr) minmax(160px, 640px) minmax(0, 1fr); align-items: center; gap: 12px; padding: 0 12px; flex: none; width: 100%; background: #0f172a; color: #e2e8f0; border-bottom: 1px solid #29384e; font: 14px 'Segoe UI', system-ui, sans-serif; position: relative; z-index: 40; user-select: none; }
+.overlay-active { app-region: drag; -webkit-app-region: drag; }
+/* Mientras está abierta la lista, el fondo de la barra debe entregar el clic
+   al DOM: una región nativa de arrastre lo consume antes de handleOutside. */
+.titlebar-container.palette-open { app-region: no-drag; -webkit-app-region: no-drag; }
+.titlebar-left { min-width: 0; display: flex; align-items: center; gap: 12px; overflow: hidden; }
+.titlebar-brand { font-size: 12px; font-weight: 600; white-space: nowrap; color: #cbd5e1; }
+.nav-buttons { display: flex; gap: 2px; flex: none; }
+.nav-buttons button { width: 28px; height: 28px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: #cbd5e1; font: 24px/24px 'Segoe UI', sans-serif; cursor: pointer; }
+.nav-buttons button:hover { background: #334155; color: white; }
+.search-container { width: 100%; min-width: 0; height: 34px; box-sizing: border-box; display: flex; gap: 8px; align-items: center; padding: 0 10px; border: 1px solid #475569; border-radius: 6px; background: #243247; cursor: text; }
+.search-container:focus-within { border-color: #93c5fd; box-shadow: 0 0 0 1px #93c5fd; background: #1e293b; }
+.search-container svg { flex: none; color: #cbd5e1; }
+.search-container .palette-input { appearance: none; -webkit-appearance: none; box-sizing: border-box; flex: 1; min-width: 0; width: 100%; height: 20px; min-height: 0 !important; padding: 0 !important; margin: 0 !important; border: 0 !important; outline: none; box-shadow: none; background: transparent; color: #f1f5f9; font: 14px/20px 'Segoe UI', system-ui, sans-serif; }
+.palette-input::placeholder { color: #cbd5e1; opacity: 1; }
+.search-container kbd { flex: none; padding: 1px 5px; border: 1px solid #64748b; border-radius: 3px; color: #cbd5e1; font: 11px/16px 'Segoe UI', system-ui, sans-serif; }
+.search-container, .nav-buttons, .view-search-dropdown { app-region: no-drag; -webkit-app-region: no-drag; }
+.nav-buttons button:focus-visible { outline: 2px solid #93c5fd; outline-offset: 1px; }
+.view-search-dropdown { position: fixed; z-index: 9999; box-sizing: border-box; border: 1px solid #cbd5e1; border-radius: 8px; background: white; color: #1e293b; box-shadow: 0 12px 32px #0f172a30; overflow: hidden; font: 14px/20px 'Segoe UI', system-ui, sans-serif; }
+.results-heading, .results-footer { padding: 8px 12px; font-size: 12px; color: #64748b; background: #f8fafc; }
+.results-footer { border-top: 1px solid #e2e8f0; }
+.results-list { list-style: none; margin: 0; padding: 4px; max-height: min(55vh, 420px); overflow-y: auto; }
+.results-list li { display: flex; align-items: center; gap: 12px; justify-content: space-between; padding: 10px; border-radius: 4px; cursor: pointer; }
+.results-list li.selected { background: #eff6ff; color: #1d4ed8; }
+.result-title { min-width: 0; font-weight: 500; }
+.result-group { flex: none; color: #64748b; font-size: 11px; }
+.no-results { padding: 12px; margin: 0; }
+.titlebar-spacer { min-width: 0; text-align: right; }
+.overlay-guide-button { app-region: no-drag; -webkit-app-region: no-drag; background: transparent; color: #cbd5e1; border: 1px solid #475569; border-radius: 4px; padding: 4px 7px; font-size: 11px; cursor: pointer; }
+.overlay-guide { position: fixed; top: 58px; right: 12px; max-width: min(460px, calc(100vw - 24px)); padding: 12px; border: 1px solid #94a3b8; border-radius: 6px; background: #f8fafc; color: #0f172a; z-index: 10000; box-shadow: 0 6px 18px #0f172a20; font: 13px/20px 'Segoe UI', system-ui, sans-serif; }
+.overlay-guide button { display: block; margin-top: 8px; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px 8px; cursor: pointer; }
+@media (max-width: 1200px) { .titlebar-brand { display: none; } }
+@media (max-width: 600px) { .titlebar-container { grid-template-columns: 58px minmax(0, 1fr); gap: 6px; } .titlebar-spacer, .search-container kbd { display: none; } .result-group { max-width: 100px; white-space: normal; text-align: right; } }
+@media (display-mode: window-controls-overlay) { .titlebar-container { min-height: max(52px, env(titlebar-area-height, 0px)); padding-left: max(12px, env(titlebar-area-x, 0px)); padding-right: max(12px, calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw))); app-region: drag; -webkit-app-region: drag; } }
 </style>

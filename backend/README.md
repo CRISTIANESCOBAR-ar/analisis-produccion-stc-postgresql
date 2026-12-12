@@ -79,7 +79,7 @@ PG_DATABASE=stc_produccion
 PG_USER=stc_user
 PG_PASSWORD=stc_password_2026
 PORT=3001
-FRONTEND_ORIGIN=http://localhost:5173
+FRONTEND_ORIGIN=http://localhost:5174
 
 # Carpeta donde se buscan los CSV para importación (ImportControl)
 # Windows (sin contenedor): C:\STC\CSV
@@ -119,6 +119,8 @@ curl http://localhost:3001/api/tensorapid/par
 - Prepared statements para prevenir SQL injection
 
 ## 📝 Notas
+
+- Romaneos/Entregas se carga desde la misma vista de importaciones. Modelo, claves comprobadas, operación Excel/CSV y controles: [integración de entregas](../docs/importacion-romaneos-entregas.md).
 
 - Los datos se almacenan en PostgreSQL dentro de contenedor Podman
 - Compatibilidad con estructura Oracle original (uppercaseKeys)

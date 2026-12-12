@@ -12,6 +12,7 @@ services:
       PORT: 3001
       FRONTEND_DIST: /app/frontend/dist
       CSV_FOLDER: /data/csv
+      ROMANEIO_XLSX_PATH: /data/xlsx/Romaneio_Tecido.xlsx
       # Conexión a Postgres dentro de la red de compose
       PG_HOST: postgres
       PG_PORT: 5432
@@ -27,6 +28,8 @@ services:
       # Monta la carpeta de CSV del host dentro del contenedor.
       # En servidor, define STC_CSV_HOST_PATH en un .env junto al compose.
       - ${STC_CSV_HOST_PATH:-./csv}:/data/csv
+      # Optional source Excel directory; CSV-only operation also works.
+      - ${STC_XLSX_HOST_PATH:-./csv}:/data/xlsx:ro
     depends_on:
       - postgres
     restart: unless-stopped

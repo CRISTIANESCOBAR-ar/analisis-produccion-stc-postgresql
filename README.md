@@ -56,6 +56,7 @@ podman-compose up -d pgadmin
 
 ## 🌐 Frontend + Backend (recomendado para servidor)
 
+- **Frontend en desarrollo:** ejecutar `npm run dev` desde `frontend` y abrir http://localhost:5174/. El puerto es fijo: si está ocupado, Vite avisa y detiene el inicio.
 - **Estrategia:** el frontend llama a la API con URL relativa ` /api ` (misma origin).
   - En desarrollo, Vite proxyfía ` /api ` al backend.
   - En servidor (Podman), lo ideal es publicar una única URL y enrutar ` /api ` al backend (reverse proxy) o servir el build del frontend desde el mismo host.
@@ -192,6 +193,27 @@ stc-produccion-v2/
 - **Performance**: PostgreSQL optimizado para consultas con índices estratégicos.
 - **Backup**: Configurar backups automáticos en producción.
 - **Logs**: Por defecto en `./logs/` (crear carpeta si no existe).
+
+## 📊 Informes Gerenciales Automatizados
+
+### Informe Mensual de Calidad - Sector Hilandería (FIAÇÃO)
+El sistema cuenta con un procedimiento estandarizado para generar el informe de auditoría mensual de calidad de Hilandería en formato Word (.docx).
+
+- **Reglas y criterios metodológicos**: [docs/criterios-calidad-fiacao-cierre-mensual.md](docs/criterios-calidad-fiacao-cierre-mensual.md)
+  - Meta de 2da calidad: <= 0,15% del metraje total de planta.
+  - Pts/100m² evaluados exclusivamente sobre rollos de **Primera Calidad** con ancho nominal de Ficha Técnica (	b_fichas.LARGURA).
+  - Imputación de defectos: Trama Irregular (COD 221), Moaré (COD 226), etc.
+  - Exclusión de hilos Flame de OE 07 (destino urdimbre cautivo y núcleo diferenciado).
+  - Trazabilidad y causa raíz: cruce con purgado Uster en Open End (	b_produccion_oe) e índices HVI de mezcla Blendomat (w_calidad_fibra_efectiva).
+- **Script generador**: [scripts/generate_informe_fiacao.cjs](scripts/generate_informe_fiacao.cjs)
+- **Ejecución vía npm / node**:
+  `powershell
+  # Desde la raíz del proyecto
+  node scripts/generate_informe_fiacao.cjs
+  # o desde el backend
+  npm --prefix backend run report:fiacao
+  `
+- **Salida generada**: [Informe_Gerencial_Calidad_Fiacao_2026.docx](Informe_Gerencial_Calidad_Fiacao_2026.docx) (diseño ejecutivo, fuente Segoe UI, márgenes de 1 cm, paginación Página X | Y).
 
 ## 🆘 Troubleshooting
 

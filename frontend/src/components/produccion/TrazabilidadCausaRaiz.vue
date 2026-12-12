@@ -1,8 +1,9 @@
 <template>
-  <div class="p-3 md:p-4 bg-slate-50 h-full text-slate-800 flex flex-col gap-3">
+  <!-- Mantiene las capas de filtros dentro de la vista, debajo del menú principal. -->
+  <div class="isolate p-3 md:p-4 bg-slate-50 h-full min-h-0 overflow-hidden text-slate-800 flex flex-col gap-3">
 
     <!-- HEADER: una sola línea, colapso progresivo sin flex-wrap -->
-    <header class="sticky top-3 z-40 bg-white border border-slate-200 rounded-lg shadow-sm shrink-0">
+    <header class="relative z-40 bg-white border border-slate-200 rounded-lg shadow-sm shrink-0">
       <div class="flex items-center gap-1.5 md:gap-2 h-12 px-2 md:px-3 min-w-0">
 
         <!-- Título -->
@@ -220,77 +221,110 @@
     </div>
 
     <!-- Contenedor Principal (Diagnóstico + Tablas) -->
-    <template v-else>
+    <div v-else class="flex-1 min-h-0 overflow-auto space-y-3">
       <!-- PANEL SUPERIOR: DIAGNÓSTICO TÉCNICO & ANTICIPACIÓN (Limpio y Ejecutivo) -->
-      <div v-if="relatoDiagnostico" class="bg-white border border-slate-200 rounded-lg shadow-sm p-3.5 flex flex-col gap-3 shrink-0">
+      <div v-if="activeTab === 'rolada' && relatoDiagnostico" class="bg-white border border-transparent rounded-lg p-3.5 flex flex-col gap-3 shrink-0">
       
-      <!-- Fila 1: Encabezado y Semáforo por Excepción -->
-      <div class="flex items-center justify-between flex-wrap gap-2 border-b border-slate-100 pb-2.5">
-        <div class="flex items-center gap-2 flex-wrap">
-          <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-slate-900 text-white">
-            Causa Raíz & Anticipación
-          </span>
-          <span v-if="analisisData?.cobertura" class="text-xs text-slate-500">
-            {{ analisisData.cobertura.roladasTotales }} roladas ·
-            <span :class="analisisData.cobertura.roladasEnProceso > 0 ? 'text-amber-700 font-bold' : 'text-slate-600'">
-              {{ analisisData.cobertura.roladasEnProceso }} en proceso
-            </span>
-          </span>
+      <div class="oe-summary-container">
+        <div class="oe-summary-grid">
+      <section v-if="matrizOE.filas.length" aria-label="Evolución semanal de cortes naturales por kilogramo" class="w-full min-w-0 self-start overflow-hidden rounded-lg border border-transparent bg-white">
+        <div class="flex items-center justify-between gap-2 border-b border-slate-200 px-3 py-2">
+          <h3 class="text-xs font-semibold text-slate-700">Open End · Cortes naturales/kg</h3>
+          <span class="text-[10px] text-slate-400">Últimos 7 días cerrados</span>
         </div>
-
-        <!-- Semáforo por Excepción (Solo máquinas con alerta amarilla o roja asociadas) -->
-        <div class="flex items-center gap-1.5 flex-wrap">
-          <span class="text-[11px] font-semibold text-slate-400 uppercase tracking-wide mr-1">Alertas Hilatura:</span>
-          <template v-if="alertasOE.filter(a => a.zona === 'roja' || a.zona === 'amarilla').length > 0">
-            <button
-              v-for="a in alertasOE.filter(a => a.zona === 'roja' || a.zona === 'amarilla')"
-              :key="a.key"
-              @click="filtroAlerta = (filtroAlerta === a.maquina ? null : a.maquina)"
-              :class="[
-                'text-xs px-2.5 py-0.5 rounded-full border flex items-center gap-1.5 font-medium transition-all shadow-sm',
-                a.zona === 'roja' ? 'bg-red-50 border-red-300 text-red-700' : 'bg-amber-50 border-amber-300 text-amber-800',
-                filtroAlerta === a.maquina ? 'ring-2 ring-blue-600 ring-offset-1 font-bold' : 'hover:scale-105'
-              ]"
-              :title="`Máquina OE-${a.maquina}${a.lado}: ${a.cortesKg} cort/kg (${a.label}). Clic para filtrar tabla`"
-            >
-              <span :class="['w-2 h-2 rounded-full', a.zona === 'roja' ? 'bg-red-600' : 'bg-amber-500']"></span>
-              OE-{{ a.maquina }}{{ a.lado }}: {{ a.cortesKg }}
+        <div class="overflow-x-auto">
+          <table class="w-full table-fixed text-center text-[11px] tabular-nums">
+            <thead class="bg-slate-50 text-[10px] text-slate-500">
+              <tr>
+                <th scope="col" class="w-8 px-1 py-1.5 text-left pl-2">Maq</th>
+                <th v-for="fecha in matrizOE.fechas" :key="fecha" scope="col" class="px-1 py-1.5 font-medium" :class="fecha === matrizOE.fechas.at(-1) ? 'font-bold text-slate-800' : ''">{{ fecha.slice(8, 10) }}/{{ fecha.slice(5, 7) }}</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100">
+              <tr v-for="fila in matrizOE.filas" :key="fila.key">
+                <th scope="row" class="py-0.5 pl-2 pr-1 text-left font-semibold text-slate-700" v-tippy="fila.lectura">{{ fila.etiqueta }}</th>
+                <td v-for="celda in fila.celdas" :key="celda.fecha" class="px-0.5 py-0.5" :class="celda.fecha === matrizOE.fechas.at(-1) ? 'border-l border-slate-200' : ''">
+                  <span class="block rounded px-0.5 py-1 font-semibold" :class="colorCeldaOE(celda.dato)" v-tippy="detalleCeldaOE(fila.etiqueta, celda)">{{ celda.dato ? formatNumber(celda.dato.cortesKg, 2) : '—' }}</span>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="flex flex-wrap gap-x-2 gap-y-1 border-t border-slate-100 px-3 py-2 text-[10px] text-slate-500">
+          <span><span class="mr-1 inline-block h-2 w-2 rounded-sm bg-emerald-200"></span>Hasta 0,38</span>
+          <span><span class="mr-1 inline-block h-2 w-2 rounded-sm bg-amber-300"></span>0,39–0,49</span>
+          <span><span class="mr-1 inline-block h-2 w-2 rounded-sm bg-red-500"></span>Desde 0,50</span>
+          <span>— Sin datos</span>
+        </div>
+        <p v-if="analisisData?.cobertura" class="border-t border-slate-100 px-3 py-2 text-[11px] text-slate-500">
+          <span class="font-semibold text-slate-700">{{ analisisData.cobertura.roladasTotales }}</span> roladas del período seleccionado
+        </p>
+      </section>
+          <EvolucionOeChart v-if="matrizOE.filas.length" :matriz="matrizOE" />
+          <section class="oe-summary-text min-w-0 overflow-hidden rounded-lg border border-transparent bg-white">
+      <div class="rounded-t-md border-l-4 p-2.5" :class="relatoDiagnostico.nivel === 'roja' ? 'border-transparent bg-red-50' : relatoDiagnostico.nivel === 'amarilla' ? 'border-transparent bg-amber-50' : 'border-transparent bg-slate-50'">
+        <p v-if="relatoDiagnostico.periodo" class="mb-2 text-xs font-medium text-slate-500">{{ relatoDiagnostico.periodo }}</p>
+        <div class="flex items-start justify-between gap-2">
+          <h2 class="text-sm font-semibold text-slate-900">{{ relatoDiagnostico.titulo }}</h2>
+          <div class="flex shrink-0 items-center gap-1">
+            <button v-if="relatoDiagnostico.coberturaOE" type="button" aria-label="Cobertura de producción Open End"
+              v-tippy="{ content: relatoDiagnostico.coberturaOE, trigger: 'mouseenter focus click', maxWidth: 320 }"
+              class="rounded-full text-slate-400 hover:text-blue-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500">
+              <QuestionMarkCircleIcon class="h-4 w-4" />
             </button>
-          </template>
-          <span v-else class="text-xs text-emerald-700 font-medium bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 flex items-center gap-1">
-            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-            Sin desvíos críticos en OE (< 0,38 cort/kg)
-          </span>
-
-          <button
-            v-if="filtroAlerta"
-            @click="filtroAlerta = null"
-            class="text-[11px] bg-slate-100 hover:bg-slate-200 text-slate-700 px-2 py-0.5 rounded font-medium flex items-center gap-1 ml-1"
-          >
-            Ver todas las roladas ×
-          </button>
+            <button type="button" aria-label="Alcance y límites de esta lectura"
+              v-tippy="{ content: relatoDiagnostico.alcance, trigger: 'mouseenter focus click', maxWidth: 420 }"
+              class="rounded-full text-slate-400 hover:text-blue-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500">
+              <InformationCircleIcon class="h-4 w-4" />
+            </button>
+          </div>
         </div>
+        <p v-if="relatoDiagnostico.resumen" class="mt-1 text-xs leading-relaxed text-slate-700">{{ relatoDiagnostico.resumen }}</p>
+        <ul v-if="relatoDiagnostico.detalleAlertas?.length" class="mt-2 space-y-1 text-xs text-slate-700">
+          <li v-for="detalle in relatoDiagnostico.detalleAlertas" :key="detalle">{{ detalle }}</li>
+        </ul>
       </div>
-
-      <!-- Fila 2: Relato Conciso en Tarjetas Ejecutivas -->
-      <div class="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-2 text-xs">
+            <div class="flex flex-col gap-2 p-2.5">
+      <div v-if="relatoDiagnostico.avisoProceso" class="flex items-center gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
+        <ExclamationTriangleIcon class="h-4 w-4 shrink-0" />
+        {{ relatoDiagnostico.avisoProceso }}
+      </div>
+      <div class="flex flex-col gap-2 text-xs">
         <div
           v-for="sec in relatoDiagnostico.secciones"
           :key="sec.id"
-          class="bg-slate-50/80 border border-slate-200/80 rounded-md p-2.5 flex flex-col gap-1.5 hover:bg-white hover:shadow-sm transition-all"
+          class="bg-slate-50/80 border border-transparent rounded-md p-2.5 flex flex-col gap-1.5 hover:bg-white transition-all"
         >
-          <span class="font-bold text-slate-800 text-[11px] uppercase tracking-wide border-b border-slate-200 pb-1">
-            {{ sec.titulo }}
-          </span>
-          <p class="text-slate-600 leading-snug line-clamp-4 hover:line-clamp-none transition-all">
+          <div class="flex items-center justify-between gap-2 border-b border-slate-200 pb-1">
+            <span class="font-bold text-slate-800 text-[11px] uppercase tracking-wide">{{ sec.titulo }}</span>
+            <button v-if="sec.id === 'impacto'" type="button" aria-label="Cómo interpretar las roladas prioritarias"
+              v-tippy="{ content: 'Son los mayores acumulados. Compará también el volumen revisado antes de concluir cuál tiene mayor incidencia. Clic en una rolada para ver el detalle.', trigger: 'mouseenter focus click', maxWidth: 320 }"
+              class="shrink-0 rounded-full text-slate-400 hover:text-blue-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500">
+              <QuestionMarkCircleIcon class="h-4 w-4" />
+            </button>
+          </div>
+          <div v-if="sec.id === 'impacto' && sec.roladas?.length" class="space-y-1.5">
+            <button v-for="r in sec.roladas" :key="r.rolada" type="button"
+              class="block w-full rounded border border-blue-100 bg-white px-2 py-1.5 text-left text-xs text-blue-700 hover:bg-blue-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500"
+              @click="abrirDetalleRolada(r)">
+              <span class="font-semibold underline underline-offset-2">Rolada {{ r.rolada }}</span>
+              <span class="ml-1">· {{ r.maquinas ? `OE ${r.maquinas}` : 'OE sin informar' }} · {{ formatNumber(r.puntos, 0) }} puntos</span>
+              <span v-if="r.base" class="mt-0.5 block text-[11px] text-slate-500">Base {{ r.base }}</span>
+            </button>
+          </div>
+          <p v-else class="text-slate-600 leading-relaxed">
             {{ sec.contenido }}
           </p>
+        </div>
+      </div>
+            </div>
+          </section>
         </div>
       </div>
     </div>
 
     <!-- VISTA POR LOTE -->
-    <div v-if="activeTab === 'lote' && dataLote" class="flex-1 min-h-0 flex flex-col gap-3 relative z-0">
+    <div v-if="activeTab === 'lote' && dataLote" class="flex flex-col gap-3 relative">
       <!-- KPIs: franja compacta -->
       <div class="bg-white border border-slate-200 rounded-lg shadow-sm flex items-center h-10 px-3 gap-3 md:gap-5 overflow-x-auto shrink-0">
         <div class="flex items-baseline gap-1.5 shrink-0">
@@ -315,22 +349,22 @@
       </div>
 
       <!-- Tabla Lote -->
-      <div class="bg-white border border-slate-200 rounded-lg shadow-sm flex-1 min-h-0 overflow-hidden flex flex-col">
-        <div class="overflow-auto flex-1 min-h-0">
+      <div class="bg-white border border-slate-200 rounded-lg shadow-sm">
+        <div>
           <table class="w-fit min-w-full text-[13px] text-left tabular-nums">
             <thead class="text-[11px] text-slate-500 bg-slate-50 border-b border-slate-200 uppercase whitespace-nowrap sticky top-0 z-10 shadow-sm">
               <tr>
                 <th class="pl-3 pr-2.5 py-2 font-semibold text-left w-24">Lote</th>
                 <th class="px-2.5 py-2 font-semibold text-right w-[76px]">Partidas</th>
                 <th class="px-2.5 py-2 font-semibold text-right w-[72px]">Roladas</th>
-                <th class="px-2.5 py-2 font-semibold text-right w-16" title="Uniformidad">UI</th>
-                <th class="px-2.5 py-2 font-semibold text-right w-16" title="Fibra Corta">SF</th>
-                <th class="px-2.5 py-2 font-semibold text-right w-16" title="Micronaire">MIC</th>
-                <th class="px-2.5 py-2 font-semibold text-right w-16" title="Basura">TRCNT</th>
-                <th class="px-2.5 py-2 font-semibold text-right w-[76px]" title="Neps +140%">Neps 140</th>
-                <th class="px-2.5 py-2 font-semibold text-right w-[68px]" title="Irregularidad">CVm %</th>
-                <th class="px-2.5 py-2 font-semibold text-right w-[88px]" title="Tenacidad cN/tex">Tenacidad</th>
-                <th class="px-2.5 py-2 font-semibold text-right w-[88px]" title="Elongación %">Elongación</th>
+                <th class="px-2.5 py-2 font-semibold text-right w-16" v-tippy="'Uniformidad'">UI</th>
+                <th class="px-2.5 py-2 font-semibold text-right w-16" v-tippy="'Fibra Corta'">SF</th>
+                <th class="px-2.5 py-2 font-semibold text-right w-16" v-tippy="'Micronaire'">MIC</th>
+                <th class="px-2.5 py-2 font-semibold text-right w-16" v-tippy="'Basura'">TRCNT</th>
+                <th class="px-2.5 py-2 font-semibold text-right w-[76px]" v-tippy="'Neps +140%'">Neps 140</th>
+                <th class="px-2.5 py-2 font-semibold text-right w-[68px]" v-tippy="'Irregularidad'">CVm %</th>
+                <th class="px-2.5 py-2 font-semibold text-right w-[88px]" v-tippy="'Tenacidad cN/tex'">Tenacidad</th>
+                <th class="px-2.5 py-2 font-semibold text-right w-[88px]" v-tippy="'Elongación %'">Elongación</th>
                 <th class="px-2.5 py-2 font-semibold text-right">Cortes OE</th>
                 <th class="pl-2.5 pr-3 py-2 font-semibold text-right w-[88px]">Pts Defecto</th>
               </tr>
@@ -373,29 +407,29 @@
     </div>
 
     <!-- VISTA POR ROLADA -->
-    <div v-else-if="activeTab === 'rolada' && dataRolada" class="flex-1 min-h-0 flex flex-col gap-3 relative z-0">
-      <div class="bg-white border border-slate-200 rounded-lg shadow-sm flex-1 min-h-0 overflow-hidden flex flex-col">
-        <div class="overflow-auto flex-1 min-h-0" @scroll.passive="hideTooltip">
+    <div v-else-if="activeTab === 'rolada' && dataRolada" class="relative">
+      <div class="bg-white border border-slate-200 rounded-lg shadow-sm">
+        <div>
           <table class="w-fit min-w-full text-[13px] text-left tabular-nums">
             <thead class="text-[11px] text-slate-500 bg-slate-50 border-b border-slate-200 uppercase whitespace-nowrap sticky top-0 z-10 shadow-sm">
               <tr>
                 <th class="pl-3 pr-2.5 py-2 font-semibold text-left w-[72px]">Rolada</th>
-                <th class="px-2.5 py-2 font-semibold text-left w-[64px]" title="Máquina Open End">OE (Máq)</th>
-                <th class="px-2.5 py-2 font-semibold text-left w-28" title="Lotes alimentados a la OE">Lote(s) OE</th>
+                <th class="px-2.5 py-2 font-semibold text-left w-[64px]" v-tippy="'Máquina Open End'">OE (Máq)</th>
+                <th class="px-2.5 py-2 font-semibold text-left w-28" v-tippy="'Lotes alimentados a la OE'">Lote(s) OE</th>
                 <th class="px-2.5 py-2 font-semibold text-left w-32">Base</th>
                 <th class="px-2.5 py-2 font-semibold text-left w-[88px]">Fecha Indigo</th>
-                <th class="px-2.5 py-2 font-semibold text-center w-[140px]" title="HVI Promedio: UI / MIC / SF">UI / MIC / SF</th>
-                <th v-for="maq in maquinasOE" :key="maq" class="px-2.5 py-2 font-semibold text-right w-[84px]" title="Cortes por Kg">Máq {{ maq }}</th>
-                <th class="px-2.5 py-2 font-semibold text-right w-[92px]" title="Eventos en Telares">Cortes Energía</th>
-                <th class="pl-2.5 pr-3 py-2 font-semibold text-right w-[92px]" title="Puntos Totales Revisión">Pts Revisión</th>
+                <th class="px-2.5 py-2 font-semibold text-center w-[140px]" v-tippy="'HVI Promedio: UI / MIC / SF'">UI / MIC / SF</th>
+                <th v-for="maq in maquinasOE" :key="maq" class="px-2.5 py-2 font-semibold text-right w-[84px]" v-tippy="'Cortes por Kg'">Máq {{ maq }}</th>
+                <th class="px-2.5 py-2 font-semibold text-right w-[92px]" v-tippy="'Eventos en Telares'">Cortes Energía</th>
+                <th class="pl-2.5 pr-3 py-2 font-semibold text-right w-[92px]" v-tippy="'Puntos Totales Revisión'">Pts Revisión</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-slate-100">
               <tr v-for="item in filteredDataRolada" :key="item.rolada" class="hover:bg-slate-50/70">
                 <td class="pl-3 pr-2.5 py-1.5 font-bold text-slate-700">{{ item.rolada }}</td>
                 <td class="px-2.5 py-1.5 text-slate-600">{{ item.maq_oe || '-' }}</td>
-                <td class="px-2.5 py-1.5 text-slate-600 max-w-32 truncate" :title="item.lotes_oe">{{ item.lotes_oe || '-' }}</td>
-                <td class="px-2.5 py-1.5 text-slate-600 max-w-36 truncate" :title="item.base">{{ item.base || '-' }}</td>
+                <td class="px-2.5 py-1.5 text-slate-600 max-w-32 truncate" v-tippy="item.lotes_oe">{{ item.lotes_oe || '-' }}</td>
+                <td class="px-2.5 py-1.5 text-slate-600 max-w-36 truncate" v-tippy="item.base">{{ item.base || '-' }}</td>
                 <td class="px-2.5 py-1.5 text-slate-600 whitespace-nowrap">{{ item.fecha_indigo ? formatDateStr(item.fecha_indigo) : '-' }}</td>
 
                 <!-- HVI -->
@@ -411,20 +445,89 @@
                 </td>
 
                 <!-- Máquinas dinámicas -->
-                <td v-for="maq in maquinasOE" :key="maq" class="px-2.5 py-1.5 text-right relative"
-                    @mouseenter="showTooltip($event, item, maq)"
-                    @mouseleave="hideTooltip">
-                  <span v-if="item['cortes_maq_'+maq] !== null" :class="colorCortes(item['cortes_maq_'+maq])" class="px-1.5 py-0.5 rounded font-medium cursor-help">
-                    {{ formatNumber(item['cortes_maq_'+maq], 4) }}
-                  </span>
-                  <span v-else class="text-slate-300">-</span>
+                <td v-for="maq in maquinasOE" :key="maq" class="px-2.5 py-1.5 text-right">
+                  <Tippy v-if="item['detalle_maq_'+maq]?.length" interactive theme="light" :max-width="'none'" :append-to="tooltipContainer" :popper-options="{ strategy: 'fixed' }" trigger="mouseenter focus" :delay="[100, 100]">
+                    <button type="button" :class="colorCortes(item['cortes_maq_'+maq])" class="px-1.5 py-0.5 rounded font-medium cursor-help">{{ formatNumber(item['cortes_maq_'+maq], 4) }}</button>
+                    <template #content>
+                      <div class="max-w-[calc(100vw-2rem)] overflow-x-auto text-left text-slate-700">
+      <div class="font-bold border-b border-slate-200 p-2 bg-slate-50 rounded-t text-slate-700">Desglose por Lote y Turno</div>
+
+      <div class="max-h-60 overflow-y-auto">
+        <table class="w-full text-[11px]">
+          <thead class="text-slate-500 bg-slate-50 border-b border-slate-100 sticky top-0 shadow-sm z-10">
+            <tr>
+              <th class="px-2 py-1 font-medium text-left">Lote</th>
+              <th class="px-2 py-1 font-medium text-left">Fecha (T)</th>
+              <th class="px-2 py-1 font-medium text-center">Ene.</th>
+              <th class="px-2 py-1 font-medium text-center">Cortes</th>
+              <th class="px-2 py-1 font-medium text-right">Kg Prod</th>
+              <th class="px-2 py-1 font-medium text-right">Cortes/Kg</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-100">
+            <tr v-for="(det, i) in item['detalle_maq_'+maq]" :key="i" class="hover:bg-slate-50">
+              <td class="px-2 py-1 text-slate-600 text-left">{{ det.lote }}</td>
+              <td class="px-2 py-1 text-slate-600 text-left whitespace-nowrap">{{ formatDateStr(det.fecha) }} ({{ det.turno }})</td>
+              <td class="px-2 py-1 text-center font-medium">
+                <span v-if="det.energia > 0" class="text-red-500 font-bold bg-red-50 px-1 rounded">{{ det.energia }}</span>
+                <span v-else class="text-slate-300">-</span>
+              </td>
+              <td class="px-2 py-1 font-semibold text-slate-700 text-center">{{ formatNumber(det.cortes, 0) }}</td>
+              <td class="px-2 py-1 text-slate-600 text-right">{{ formatNumber(det.prod, 0) }}</td>
+              <td class="px-2 py-1 font-medium text-right">
+                <span :class="colorCortes(det.tasa)" class="px-1 py-0.5 rounded">{{ formatNumber(det.tasa, 2) }}</span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+                      </div>
+                    </template>
+                  </Tippy>
+                  <span v-else class="text-slate-300">—</span>
                 </td>
 
                 <!-- Energía -->
                 <td class="px-2.5 py-1.5 text-right">
-                  <span v-if="item.cortes_energia > 0" class="px-1.5 py-0.5 rounded bg-red-100 text-red-700 font-bold text-xs" title="Cortes de energía registrados durante la producción OE">
-                    {{ item.cortes_energia }}
-                  </span>
+                  <Tippy v-if="item.cortes_energia > 0" interactive theme="light" :max-width="'none'" :append-to="tooltipContainer"
+                    :popper-options="{ strategy: 'fixed' }" trigger="mouseenter focus" :delay="[100, 100]">
+                    <button type="button" class="cursor-help rounded bg-red-100 px-1.5 py-0.5 text-xs font-bold text-red-700 hover:bg-red-200 focus-visible:outline-2 focus-visible:outline-red-600"
+                      :aria-label="`Ver ${item.cortes_energia} cortes de energía de la rolada ${item.rolada}`">
+                      {{ item.cortes_energia }}
+                    </button>
+                    <template #content>
+                      <div class="max-w-[calc(100vw-2rem)] text-left text-slate-700">
+                        <div class="rounded-t border-b border-slate-200 bg-slate-50 p-2 font-bold">Cortes de energía · Rolada {{ item.rolada }}</div>
+                        <div v-if="item.detalle_energia?.length" class="max-h-60 overflow-auto">
+                          <table class="w-full whitespace-nowrap text-[11px] tabular-nums">
+                            <thead class="sticky top-0 border-b border-slate-100 bg-slate-50 text-slate-500 shadow-sm">
+                              <tr>
+                                <th scope="col" class="px-2 py-1 text-left font-medium">Fecha</th>
+                                <th scope="col" class="px-2 py-1 text-left font-medium">Turno</th>
+                                <th scope="col" class="px-2 py-1 text-left font-medium">Hora de inicio</th>
+                                <th scope="col" class="px-2 py-1 text-right font-medium">Minutos promedio</th>
+                                <th scope="col" class="px-2 py-1 text-right font-medium">Telares</th>
+                              </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-100">
+                              <tr v-for="evento in item.detalle_energia" :key="JSON.stringify([evento.fecha, evento.turno, evento.hora_inicio])" class="hover:bg-slate-50">
+                                <td class="px-2 py-1">{{ fechaCorteEnergia(evento.fecha) }}</td>
+                                <td class="px-2 py-1">{{ evento.turno || '—' }}</td>
+                                <td class="px-2 py-1">{{ evento.hora_inicio || '—' }}</td>
+                                <td class="px-2 py-1 text-right">{{ formatNumber(evento.minutos_promedio, 2) }}</td>
+                                <td class="px-2 py-1 text-right">{{ evento.telares }}</td>
+                              </tr>
+                            </tbody>
+                          </table>
+                        </div>
+                        <p v-if="item.detalle_energia?.length" class="max-w-sm border-t border-slate-100 p-2 text-[11px] text-slate-500">
+                          Eventos registrados en telares que coinciden con la producción OE por fecha y turno. Los minutos se promedian entre los registros de cada evento.
+                        </p>
+                        <p v-else class="p-2 text-xs text-slate-500">El detalle de estos eventos no está disponible.</p>
+                      </div>
+                    </template>
+                  </Tippy>
                   <span v-else class="text-slate-300">-</span>
                 </td>
 
@@ -444,66 +547,21 @@
         </div>
       </div>
     </div>
-    </template>
+    </div>
   </div>
 
   <Teleport to="body">
-    <div v-if="hoveredTooltip && hoveredTooltip.item['detalle_maq_'+hoveredTooltip.maq]?.length"
-         ref="tooltipRef"
-         :style="tooltipStyle"
-         class="fixed z-[9999] w-max max-w-[calc(100vw-1rem)] bg-white text-slate-800 text-xs text-left rounded shadow-xl border border-slate-200 pointer-events-auto"
-         @mouseenter="cancelHideTooltip"
-         @mouseleave="hideTooltip">
-
-      <div class="font-bold border-b border-slate-200 p-2 bg-slate-50 rounded-t text-slate-700">Desglose por Lote y Turno</div>
-
-      <div class="max-h-60 overflow-y-auto">
-        <table class="w-full text-[11px]">
-          <thead class="text-slate-500 bg-slate-50 border-b border-slate-100 sticky top-0 shadow-sm z-10">
-            <tr>
-              <th class="px-2 py-1 font-medium text-left">Lote</th>
-              <th class="px-2 py-1 font-medium text-left">Fecha (T)</th>
-              <th class="px-2 py-1 font-medium text-center">Ene.</th>
-              <th class="px-2 py-1 font-medium text-center">Cortes</th>
-              <th class="px-2 py-1 font-medium text-right">Kg Prod</th>
-              <th class="px-2 py-1 font-medium text-right">Cortes/Kg</th>
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-slate-100">
-            <tr v-for="(det, i) in hoveredTooltip.item['detalle_maq_'+hoveredTooltip.maq]" :key="i" class="hover:bg-slate-50">
-              <td class="px-2 py-1 text-slate-600 text-left">{{ det.lote }}</td>
-              <td class="px-2 py-1 text-slate-600 text-left whitespace-nowrap">{{ formatDateStr(det.fecha) }} ({{ det.turno }})</td>
-              <td class="px-2 py-1 text-center font-medium">
-                <span v-if="det.energia > 0" class="text-red-500 font-bold bg-red-50 px-1 rounded">{{ det.energia }}</span>
-                <span v-else class="text-slate-300">-</span>
-              </td>
-              <td class="px-2 py-1 font-semibold text-slate-700 text-center">{{ formatNumber(det.cortes, 0) }}</td>
-              <td class="px-2 py-1 text-slate-600 text-right">{{ formatNumber(det.prod, 0) }}</td>
-              <td class="px-2 py-1 font-medium text-right">
-                <span :class="colorCortes(det.tasa)" class="px-1 py-0.5 rounded">{{ formatNumber(det.tasa, 2) }}</span>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-      <!-- Flecha apuntando a la celda -->
-      <div v-if="tooltipArrow"
-           class="absolute border-4 border-transparent pointer-events-none"
-           :class="tooltipArrow.above ? 'top-full border-t-white' : 'bottom-full border-b-white'"
-           :style="{ left: `${tooltipArrow.left}px`, transform: 'translateX(-50%)' }"></div>
-      <div v-if="tooltipArrow"
-           class="absolute border-4 border-transparent -z-10 pointer-events-none"
-           :class="tooltipArrow.above ? 'top-full border-t-slate-200' : 'bottom-full border-b-slate-200'"
-           :style="{ left: `${tooltipArrow.left}px`, transform: `translate(-50%, ${tooltipArrow.above ? '1px' : '-1px'})` }"></div>
-    </div>
+    <DetalleRoladaModal ref="detalleRoladaModal" />
   </Teleport>
 </template>
 
 <script setup>
-import { ref, onMounted, computed, watch, nextTick } from 'vue';
+import { ref, onMounted, computed, watch } from 'vue';
 import ExcelJS from 'exceljs';
+import { Tippy } from 'vue-tippy';
 import CustomDatepicker from '../CustomDatepicker.vue';
+import EvolucionOeChart from './EvolucionOeChart.vue';
+import DetalleRoladaModal from './DetalleRoladaModal.vue';
 import {
   ClipboardDocumentListIcon,
   TableCellsIcon,
@@ -514,71 +572,12 @@ import {
   AdjustmentsHorizontalIcon,
   MagnifyingGlassIcon,
   ArrowDownTrayIcon,
-  InboxIcon
+  InboxIcon,
+  QuestionMarkCircleIcon,
+  InformationCircleIcon
 } from '@heroicons/vue/24/outline';
 
-const hoveredTooltip = ref(null);
-const tooltipStyle = ref({});
-const tooltipRef = ref(null);
-const tooltipArrow = ref(null);
-let tooltipTimeout = null;
-
-const showTooltip = (event, item, maq) => {
-  if (tooltipTimeout) clearTimeout(tooltipTimeout);
-  const detalles = item['detalle_maq_' + maq];
-  if (!detalles || detalles.length === 0) {
-    hoveredTooltip.value = null;
-    return;
-  }
-  const rect = event.currentTarget.getBoundingClientRect();
-  hoveredTooltip.value = { item, maq };
-
-  tooltipStyle.value = {
-    top: `${rect.top - 8}px`,
-    left: `${rect.left + rect.width / 2}px`,
-    transform: 'translate(-50%, -100%)'
-  };
-  tooltipArrow.value = null;
-
-  nextTick(() => {
-    const el = tooltipRef.value;
-    if (!el) return;
-    const r = el.getBoundingClientRect();
-    const pad = 8;
-    const half = r.width / 2;
-    const cx = rect.left + rect.width / 2;
-    const left = Math.min(Math.max(cx, pad + half), window.innerWidth - pad - half);
-    let top = rect.top - 8;
-    let above = true;
-    if (r.top < pad) {
-      if (rect.bottom + 8 + r.height <= window.innerHeight - pad) {
-        above = false;
-        top = rect.bottom + 8;
-      } else {
-        top = pad;
-      }
-    }
-    tooltipStyle.value = {
-      top: `${top}px`,
-      left: `${left}px`,
-      transform: above ? 'translate(-50%, -100%)' : 'translate(-50%, 0)'
-    };
-    tooltipArrow.value = {
-      left: Math.min(Math.max(cx - (left - half), 12), r.width - 12),
-      above
-    };
-  });
-};
-
-const hideTooltip = () => {
-  tooltipTimeout = setTimeout(() => {
-    hoveredTooltip.value = null;
-  }, 150);
-};
-
-const cancelHideTooltip = () => {
-  if (tooltipTimeout) clearTimeout(tooltipTimeout);
-};
+const tooltipContainer = () => document.body;
 
 const activeTab = ref('rolada'); // 'lote' | 'rolada'
 
@@ -607,6 +606,17 @@ const kpisLote = ref({});
 
 // Datos Tab Rolada
 const dataRolada = ref(null);
+const fechaCorteEnergia = valor => {
+  const texto = String(valor ?? '');
+  return /^\d{4}-\d{2}-\d{2}/.test(texto) ? texto.slice(0, 10).split('-').reverse().join('/') : texto || '—';
+};
+const detalleRoladaModal = ref(null);
+const abrirDetalleRolada = resumen => {
+  const fila = dataRolada.value?.find(r => String(r.rolada) === String(resumen.rolada));
+  detalleRoladaModal.value?.abrir(fila || {
+    rolada: resumen.rolada, maq_oe: resumen.maquinas, base: resumen.base, puntos_revision: resumen.puntos
+  });
+};
 const maquinasOE = ref([]);
 
 // Diagnóstico Automatizado & Causa Raíz
@@ -615,6 +625,39 @@ const relatoDiagnostico = ref(null);
 const alertasOE = ref([]);
 const filtroAlerta = ref(null);
 const cargandoRelatoIA = ref(false);
+
+const matrizOE = computed(() => {
+  const ventana = analisisData.value?.evidence?.ventanas?.oe;
+  if (!ventana?.inicio) return { fechas: [], filas: [] };
+  const inicio = new Date(`${ventana.inicio}T12:00:00Z`);
+  const fechas = Array.from({ length: 7 }, (_, i) => {
+    const dia = new Date(inicio);
+    dia.setUTCDate(dia.getUTCDate() + i);
+    return dia.toISOString().slice(0, 10);
+  });
+  const filas = [...alertasOE.value]
+    .sort((a, b) => Number(a.maquina) - Number(b.maquina) || (a.lado || '').localeCompare(b.lado || ''))
+    .map(oe => ({
+      key: oe.key,
+      etiqueta: `${Number(oe.maquina)}${['A', 'B'].includes(oe.lado) ? oe.lado : ''}`,
+      lectura: oe.lectura,
+      celdas: fechas.map(fecha => ({ fecha, dato: oe.serie?.find(d => d.fecha === fecha) || null }))
+    }));
+  return { fechas, filas };
+});
+
+const colorCeldaOE = dato => {
+  if (!dato) return 'bg-slate-50 text-slate-300';
+  if (dato.zona === 'roja') return 'bg-red-600 text-white';
+  if (dato.zona === 'amarilla') return 'bg-amber-200 text-amber-950';
+  return 'bg-emerald-50 text-emerald-800';
+};
+
+const detalleCeldaOE = (maquina, { fecha, dato }) => {
+  const dia = fecha.split('-').reverse().join('/');
+  if (!dato) return `OE ${maquina} · ${dia}: sin producción válida informada`;
+  return `OE ${maquina} · ${dia} · Lote ${dato.lote || 'sin informar'} · ${formatNumber(dato.cortesNat, 0)} cortes naturales / ${formatNumber(dato.produccionKg, 2)} kg = ${formatNumber(dato.cortesKg, 4)} cortes/kg`;
+};
 
 const filteredDefectos = computed(() => {
   if (filters.value.sector === 'TODOS') return allDefectos.value;
@@ -805,6 +848,10 @@ const fetchData = async () => {
 
   loading.value = true;
   error.value = null;
+  relatoDiagnostico.value = null;
+  analisisData.value = null;
+  alertasOE.value = [];
+  filtroAlerta.value = null;
 
   try {
     const commonParams = new URLSearchParams({
@@ -972,3 +1019,16 @@ watch(activeTab, (newTab) => {
   }
 });
 </script>
+
+<style scoped>
+.oe-summary-container { container-type: inline-size; }
+.oe-summary-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.75rem; align-items: start; }
+@container (min-width: 680px) {
+  .oe-summary-grid { grid-template-columns: 330px 330px; }
+  .oe-summary-text { grid-column: 1 / -1; }
+}
+@container (min-width: 1120px) {
+  .oe-summary-grid { grid-template-columns: 330px 330px minmax(0, 1fr); }
+  .oe-summary-text { grid-column: auto; }
+}
+</style>

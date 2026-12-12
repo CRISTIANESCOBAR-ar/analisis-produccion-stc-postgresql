@@ -1,0 +1,1 @@
+SELECT * FROM tb_produccion_oe WHERE ltrim(trim(filial),'0')='5' AND trim("TÍTULO")='9' AND ltrim(trim("LOTE PRODUC"),'0') IN ('142','143') AND to_date(data_producao,'DD/MM/YYYY') <= '2026-12-10' ORDER BY to_date(data_producao,'DD/MM/YYYY'),maquina,turno;

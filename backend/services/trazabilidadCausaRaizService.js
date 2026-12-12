@@ -355,18 +355,34 @@ export function construirQueryCortesOE(lotes) {
 
 export function construirQueryCortesEnergia() {
   const sql = `
-    SELECT 
+    SELECT
       data_base AS fecha,
       turno,
-      COUNT(DISTINCT hora_inicio) AS eventos_energia,
-      SUM(CAST(REPLACE(duracao, ',', '.') AS NUMERIC)) / 
-        NULLIF(COUNT(DISTINCT maquina), 0) AS duracion_promedio_min
+      hora_inicio,
+      AVG(CASE
+        WHEN BTRIM(duracao) ~ '^[0-9]+([,.][0-9]+)?$'
+          THEN REPLACE(BTRIM(duracao), ',', '.')::numeric
+        WHEN BTRIM(duracao) ~ '^[0-9]+:[0-5][0-9](:[0-5][0-9])?$'
+          THEN SPLIT_PART(BTRIM(duracao), ':', 1)::numeric * 60
+            + SPLIT_PART(BTRIM(duracao), ':', 2)::numeric
+            + COALESCE(NULLIF(SPLIT_PART(BTRIM(duracao), ':', 3), '')::numeric, 0) / 60
+      END) AS minutos_promedio,
+      COUNT(DISTINCT NULLIF(BTRIM(maquina), ''))::int AS telares
     FROM tb_paradas
     WHERE BTRIM(processo) = 'TEARES'
       AND CAST(motivo AS INTEGER) = 401
-    GROUP BY data_base, turno
+      AND hora_inicio IS NOT NULL
+    GROUP BY data_base, turno, hora_inicio
   `;
   return { sql, values: [] };
+}
+
+function fechaParaOrdenar(fecha) {
+  const texto = String(fecha ?? '').trim();
+  const partes = texto.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?=\s|$)/);
+  if (!partes) return texto.slice(0, 10);
+  const [, dia, mes, anio] = partes;
+  return `${anio}-${mes.padStart(2, '0')}-${dia.padStart(2, '0')}`;
 }
 
 export function procesarTrazabilidadPorRolada(roladasRows, oeRows, energiaRows, hviMap) {
@@ -387,11 +403,13 @@ export function procesarTrazabilidadPorRolada(roladasRows, oeRows, energiaRows, 
   // Pre-process OE and Energia
   // Energia: map by fecha + turno
   const energiaMap = new Map();
-  if (energiaRows) {
-    for (const er of energiaRows) {
-      const key = `${er.fecha}_${er.turno}`;
-      energiaMap.set(key, parseInt(er.eventos_energia || 0, 10));
-    }
+  for (const evento of energiaRows || []) {
+    const key = `${evento.fecha}_${evento.turno}`;
+    if (!energiaMap.has(key)) energiaMap.set(key, []);
+    energiaMap.get(key).push({
+      ...evento,
+      minutos_promedio: evento.minutos_promedio == null ? null : Number(evento.minutos_promedio)
+    });
   }
 
   // OE: group by lote -> array of rows
@@ -472,7 +490,7 @@ export function procesarTrazabilidadPorRolada(roladasRows, oeRows, energiaRows, 
                 turno: o.turno, 
                 cortes: 0, 
                 prod: 0,
-                energia: energiaMap.get(`${o.data_producao}_${o.turno}`) || 0
+                energia: energiaMap.get(`${o.data_producao}_${o.turno}`)?.length || 0
               });
             }
             const det = rm.detalleMap.get(detKey);
@@ -483,13 +501,11 @@ export function procesarTrazabilidadPorRolada(roladasRows, oeRows, energiaRows, 
       }
     }
 
-    // Calcular eventos de energía para esta rolada
-    let cortesEnergia = 0;
-    for (const p of periodosRolada) {
-      if (energiaMap.has(p)) {
-        cortesEnergia += energiaMap.get(p);
-      }
-    }
+    const detalleEnergia = Array.from(periodosRolada)
+      .flatMap(periodo => energiaMap.get(periodo) || [])
+      .sort((a, b) => fechaParaOrdenar(a.fecha).localeCompare(fechaParaOrdenar(b.fecha))
+        || String(a.hora_inicio).localeCompare(String(b.hora_inicio), 'es', { numeric: true })
+        || String(a.turno).localeCompare(String(b.turno)));
 
     // Build the row object
     const rowObj = {
@@ -501,7 +517,8 @@ export function procesarTrazabilidadPorRolada(roladasRows, oeRows, energiaRows, 
       hvi_ui: countHvi > 0 ? (sumUI / countHvi).toFixed(1) : null,
       hvi_mic: countHvi > 0 ? (sumMic / countHvi).toFixed(2) : null,
       hvi_sf: countHvi > 0 ? (sumSF / countHvi).toFixed(1) : null,
-      cortes_energia: cortesEnergia,
+      cortes_energia: detalleEnergia.length,
+      detalle_energia: detalleEnergia,
       puntos_revision: parseFloat(r.puntos_revision || 0)
     };
 

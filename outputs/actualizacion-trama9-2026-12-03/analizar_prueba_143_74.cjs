@@ -1,0 +1,32 @@
+const fs = require('fs'), path = require('path'), assert = require('assert');
+const [P,C,D,F] = require('./prueba_143_74_datos.json');
+const [oldC,oldD,oldP] = JSON.parse(fs.readFileSync(path.join(__dirname,'datos.json')));
+const n = v => v == null || String(v).trim()==='' ? null : Number(String(v).replaceAll('.','').replace(',','.'));
+const day = v => v?.split('/').reverse().join('-');
+const sum = (a,f) => a.reduce((s,r)=>s+(f(r)||0),0);
+const groups = (a,f) => {const m=new Map(); for(const r of a){const k=f(r); if(!m.has(k))m.set(k,[]);m.get(k).push(r);}return [...m];};
+const codes = new Set('205,206,207,208,210,211,212,213,214,215,219,220,221,222,223,224,225,226,229,230'.split(','));
+function perf(a){const picks=sum(a,r=>n(r.PONTOS_LIDOS)), target=sum(a,r=>n(r['PONTOS_100%'])), stops=sum(a,r=>n(r['PARADA TEC TRAMA']));return {rows:a.length,meters:sum(a,r=>n(r.METRAGEM)),picksThousands:picks,targetThousands:target,stops,efficiency:100*picks/target,rt105:100*stops/picks};}
+function quality(a,b){const first=a.filter(r=>r.QUALIDADE==='PRIMEIRA'),meters=sum(a,r=>n(r.METRAGEM)),fm=sum(first,r=>n(r.METRAGEM)),second=sum(a.filter(r=>r.QUALIDADE==='SEGUNDA'),r=>n(r.METRAGEM)),sf=sum(a.filter(r=>r.QUALIDADE==='SEGUNDA'&&r.GRP_DEF==='FIACAO'),r=>n(r.METRAGEM));const points=sum(b.filter(r=>r.QUALIDADE==='1'),r=>Number(r.puntos??n(r.PONTOS))),fiber=sum(b.filter(r=>r.QUALIDADE==='1'&&codes.has(r.COD_DEF)),r=>Number(r.puntos??n(r.PONTOS)));return {meters,first:fm,second,secondFiacao:sf,firstPct:100*fm/meters,secondPct:100*second/meters,secondFiacaoPct:100*sf/meters,points,pointsFiacao:fiber,firstAreaNominal:fm*1.65,firstAreaMeasured:sum(first,r=>n(r.METRAGEM)*n(r.LARGURA)/100),pts100:100*points/(fm*1.65),ptsFiacao100:100*fiber/(fm*1.65)};}
+const daily=groups(P,r=>r.DT_BASE_PRODUCAO).map(([date,a])=>({date,...perf(a)})).sort((a,b)=>day(a.date).localeCompare(day(b.date)));
+const shifts=P.map(r=>({date:r.DT_BASE_PRODUCAO,shift:r.TURNO,...perf([r])})).sort((a,b)=>(day(a.date)+a.shift).localeCompare(day(b.date)+b.shift));
+const cp=oldP.filter(r=>r.SELETOR==='TECELAGEM'&&r.MAQUINA==='035074'&&r.ARTIGO==='AI310906V5560'&&day(r.DT_BASE_PRODUCAO)>='2026-11-01'&&day(r.DT_BASE_PRODUCAO)<'2026-11-22');
+const comparativeProduction=groups(cp,r=>day(r.DT_BASE_PRODUCAO)<='2026-11-13'?'01-13/11 lote141 segun ingreso':'14-21/11 sin asignar lote despues19').map(([period,a])=>({period,partidas:[...new Set(a.map(r=>r.PARTIDA))],...perf(a)}));
+const previousPartidas=groups(cp,r=>r.PARTIDA).map(([part,a])=>({part,from:a.map(r=>day(r.DT_BASE_PRODUCAO)).sort()[0],to:a.map(r=>day(r.DT_BASE_PRODUCAO)).sort().at(-1),...perf(a),quality:quality(oldC.filter(r=>r.PARTIDA===part),oldD.filter(r=>r.PARTIDA===part))}));
+const early=oldC.filter(r=>r.ARTIGO==='AI310906V5560'&&day(r['DT INI TEC'])>='2026-11-01'&&day(r['DT FIM TEC'])<='2026-11-13');
+const labels=new Set(early.map(r=>r.ETIQUETA));
+const earlyQuality=quality(early,oldD.filter(r=>labels.has(r.ETIQUETA)&&r.ARTIGO==='AI310906V5560'));
+const q=quality(C,D), pt=perf(P);
+assert.equal(P.length,12);assert.equal(new Set(P.map(r=>r.MAQUINA)).size,1);assert.equal(new Set(C.map(r=>r.TEAR)).size,1);
+assert.equal(q.first+q.second,q.meters);
+const result={traceability:{lot:'143',machine:'OE08',loom:'74',partida:'0567617',article:'AI310906V5560',name:'CAPRI',source:'Usuario confirma lote143 OE08 en toda la partida; imagen identifica partida/telar/articulo.',recordedOn:'2026-12-03'},performance:pt,daily,shifts,quality:q,shrunkMeters:sum(P,r=>n(r['METRAGEM ENCOLH'])),secondDefects:C.filter(r=>r.QUALIDADE==='SEGUNDA').map(r=>({code:r.COD_DE,defect:r.DEFEITO,group:r.GRP_DEF,meters:n(r.METRAGEM)})),pointsByDefect:groups(D.filter(r=>r.QUALIDADE==='1'),r=>r.COD_DEF+' '+r.DESC_DEFEITO).map(([defect,a])=>({defect,points:sum(a,r=>n(r.PONTOS)),events:a.length})).sort((a,b)=>b.points-a.points),comparativeProduction,previousPartidas,earlyCapriQuality:earlyQuality,qualityDates:[...new Set(C.map(r=>r.DAT_PROD))],qualityTimes:[...new Set(C.map(r=>[r['DT INI TEC'],r['HR INI TEC'],r['DT FIM TEC'],r['HR FIM TEC']].join(' ')))]};
+fs.writeFileSync(path.join(__dirname,'prueba_143_74_analisis.json'),JSON.stringify(result,null,2));
+result.interval={start:'2026-11-22 07:30',end:'2026-11-26 02:50',productiveDays:'22-25/11/2026'};
+result.dailyOtherStops=groups(P,r=>r.DT_BASE_PRODUCAO).map(([date,a])=>({date,warp:sum(a,r=>n(r['PARADA TEC URDUME'])),other:sum(a,r=>n(r['PARADA TEC OUTROS']))}));
+result.peer76={partida:'0567620',lot:'No confirmado',...perf(oldP.filter(r=>r.SELETOR==='TECELAGEM'&&r.PARTIDA==='0567620'))};
+result.firstPiecesFiberDefects=new Set(D.filter(r=>r.QUALIDADE==='1'&&codes.has(r.COD_DEF)).map(r=>r.ETIQUETA)).size;
+result.firstPieces=new Set(C.filter(r=>r.QUALIDADE==='PRIMEIRA').map(r=>r.ETIQUETA)).size;
+assert.equal(sum(C.filter(r=>r.QUALIDADE==='PRIMEIRA'),r=>n(r.PONTUACAO)),q.points);
+assert(Math.abs(result.shrunkMeters-q.meters)/q.meters<0.01);
+fs.writeFileSync(path.join(__dirname,'prueba_143_74_analisis.json'),JSON.stringify(result,null,2));
+console.log(JSON.stringify(result,null,2));

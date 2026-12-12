@@ -7,11 +7,11 @@
       </div>
       <div class="toolbar-actions">
         <div class="date-navigation">
-          <button @click="moverFecha(-1, true)" aria-label="Mes anterior" data-tooltip="Mes anterior" aria-describedby="indigo-toolbar-help" class="toolbar-button">&lt;&lt;</button>
-          <button @click="moverFecha(-1)" aria-label="Día anterior" data-tooltip="Día anterior" aria-describedby="indigo-toolbar-help" class="toolbar-button">&lt;</button>
+          <button @click="moverFecha(-1, true)" aria-label="Mes anterior" data-tooltip="Mes anterior" aria-describedby="indigo-toolbar-help" class="toolbar-button"><ChevronDoubleLeftIcon aria-hidden="true" class="w-4 h-4" /></button>
+          <button @click="moverFecha(-1)" aria-label="Día anterior" data-tooltip="Día anterior" aria-describedby="indigo-toolbar-help" class="toolbar-button"><ChevronLeftIcon aria-hidden="true" class="w-4 h-4" /></button>
         <CustomDatepicker v-model="fechaSeleccionada" compact :show-buttons="false" @change="cargarDatos" />
-          <button @click="moverFecha(1)" aria-label="Día siguiente" data-tooltip="Día siguiente" aria-describedby="indigo-toolbar-help" class="toolbar-button">&gt;</button>
-          <button @click="moverFecha(1, true)" aria-label="Mes siguiente" data-tooltip="Mes siguiente" aria-describedby="indigo-toolbar-help" class="toolbar-button">&gt;&gt;</button>
+          <button @click="moverFecha(1)" aria-label="Día siguiente" data-tooltip="Día siguiente" aria-describedby="indigo-toolbar-help" class="toolbar-button"><ChevronRightIcon aria-hidden="true" class="w-4 h-4" /></button>
+          <button @click="moverFecha(1, true)" aria-label="Mes siguiente" data-tooltip="Mes siguiente" aria-describedby="indigo-toolbar-help" class="toolbar-button"><ChevronDoubleRightIcon aria-hidden="true" class="w-4 h-4" /></button>
         </div>
         <button @click="cargarDatos" :disabled="cargando" aria-label="Consultar" data-tooltip="Consultar" aria-describedby="indigo-toolbar-help" class="toolbar-button toolbar-query"><MagnifyingGlassIcon class="w-4 h-4" /></button>
         <div class="w-px h-5 bg-slate-200 mx-1"></div>
@@ -52,7 +52,7 @@
     </div>
     <dialog v-if="detalleDiario" ref="detalleDiarioDialog" class="daily-detail-dialog" aria-labelledby="daily-detail-title" @close="detalleDiario = null" @click="cerrarDetalleFondo" @keydown="navegarDetalleConTeclado">
       <div class="daily-detail-header"><div><h2 id="daily-detail-title" ref="detalleDiarioTitulo" tabindex="-1" autofocus>Estopa azul · detalle del día</h2><p>Rolada, urdume y motivo de cada registro</p></div><div class="daily-detail-actions"><button class="detail-copy-button" :disabled="compartiendoDetalle || cargando" @click="copiarTextoDetalle"><ChatBubbleLeftRightIcon class="w-4 h-4" />Copiar texto</button><button class="detail-copy-button" :disabled="compartiendoDetalle || cargando" @click="copiarImagenDetalle"><PhotoIcon class="w-4 h-4" />Copiar imagen</button><button class="toolbar-button" aria-label="Cerrar detalle" @click="detalleDiarioDialog.close()">×</button></div></div>
-      <div class="daily-detail-summary"><div class="daily-detail-navigation"><button class="toolbar-button" aria-label="Día anterior" :disabled="indiceDetalleDiario <= 0 || cargando || compartiendoDetalle" @click="navegarDetalleDiario(-1)">&lt;</button><select :disabled="compartiendoDetalle || cargando" aria-label="Fecha del detalle" :value="detalleDiario.Fecha" @change="cambiarDetalleDiario($event.target.value)"><option v-for="row in diasDetalleDiario" :key="row.Fecha" :value="row.Fecha">{{ row.Fecha }}</option></select><button class="toolbar-button" aria-label="Día siguiente" :disabled="indiceDetalleDiario < 0 || indiceDetalleDiario >= diasDetalleDiario.length - 1 || cargando || compartiendoDetalle" @click="navegarDetalleDiario(1)">&gt;</button></div><strong>{{ formatNumber(toNumber(detalleDiario.KgResiduo), 2) }} kg</strong><span>{{ detalleDiario.Registros?.length || 0 }} registros · {{ contarRoladas(detalleDiario) }} roladas · {{ contarUrdumes(detalleDiario) }} urdumes</span></div>
+      <div class="daily-detail-summary"><div class="daily-detail-navigation"><button class="toolbar-button" aria-label="Día anterior" :disabled="indiceDetalleDiario <= 0 || cargando || compartiendoDetalle" @click="navegarDetalleDiario(-1)"><ChevronLeftIcon aria-hidden="true" class="w-4 h-4" /></button><select :disabled="compartiendoDetalle || cargando" aria-label="Fecha del detalle" :value="detalleDiario.Fecha" @change="cambiarDetalleDiario($event.target.value)"><option v-for="row in diasDetalleDiario" :key="row.Fecha" :value="row.Fecha">{{ row.Fecha }}</option></select><button class="toolbar-button" aria-label="Día siguiente" :disabled="indiceDetalleDiario < 0 || indiceDetalleDiario >= diasDetalleDiario.length - 1 || cargando || compartiendoDetalle" @click="navegarDetalleDiario(1)"><ChevronRightIcon aria-hidden="true" class="w-4 h-4" /></button></div><strong>{{ formatNumber(toNumber(detalleDiario.KgResiduo), 2) }} kg</strong><span>{{ detalleDiario.Registros?.length || 0 }} registros · {{ contarRoladas(detalleDiario) }} roladas · {{ contarUrdumes(detalleDiario) }} urdumes</span></div>
       <div class="daily-detail-table"><table><thead><tr><th>ID del residuo</th><th>Rolada</th><th>Urdume</th><th>Partida</th><th>Turno</th><th>Motivo</th><th>kg</th></tr></thead><tbody><tr v-for="(registro, index) in detalleDiario.Registros || []" :key="index"><td>{{ registro.ID || 'Sin dato' }}</td><td>{{ registro.ROLADA?.trim() || 'Sin dato' }}</td><td>{{ registro.URDUME?.trim() || 'Sin dato' }}</td><td>{{ registro.PARTIDA?.trim() || 'Sin dato' }}</td><td>{{ registro.TURNO || 'Sin dato' }}</td><td>{{ registro.DESC_MOTIVO || registro.MOTIVO || 'Sin dato' }}</td><td>{{ formatNumber(toNumber(registro.Kg), 2) }}</td></tr></tbody></table></div>
       <div class="daily-detail-footer">Todos los registros del día · Total {{ formatNumber(toNumber(detalleDiario.KgResiduo), 2) }} kg<span class="daily-detail-keyboard-hint">← → para cambiar de día</span></div>
     </dialog>
@@ -62,7 +62,7 @@
 import { ref, computed, onMounted, nextTick } from 'vue'
 import CustomDatepicker from './CustomDatepicker.vue'
 import { Bar, Line } from 'vue-chartjs'
-import { MagnifyingGlassIcon, PrinterIcon, PhotoIcon, ChatBubbleLeftRightIcon } from '@heroicons/vue/24/outline'
+import { MagnifyingGlassIcon, PrinterIcon, PhotoIcon, ChatBubbleLeftRightIcon, ChevronDoubleLeftIcon, ChevronLeftIcon, ChevronRightIcon, ChevronDoubleRightIcon } from '@heroicons/vue/24/outline'
 import { Chart as ChartJS, Title, Tooltip, Legend, BarElement, CategoryScale, LinearScale, LineElement, PointElement } from 'chart.js'
 import ChartDataLabels from 'chartjs-plugin-datalabels'
 import Swal from 'sweetalert2'
@@ -373,16 +373,16 @@ const dailyOptions = computed(() => {
   config.plugins.tooltip = { enabled: false, external: mostrarTooltipDiario }
   return config
 })
-const productionTotal = rows => formatNumber(rows.reduce((sum, row) => sum + toNumber(row.count), 0)) + ' registros'
+const productionTotal = rows => formatNumber(rows.reduce((sum, row) => sum + toNumber(row.count), 0)) + ' partidas'
 const sections = computed(() => [
   { title: 'Acumulado del mes', panels: [
     { title: 'Residuos del mes', total: formatNumber(totalKg(datos.value)) + ' kg', subtitle: periodoLabel.value, unit: 'kg / %', data: bars(datos.value, 'DESC_MOTIVO', 'TotalKg'), options: options(true) },
-    { title: 'Producción del mes', total: productionTotal(datosS.value), subtitle: periodoLabel.value, unit: 'registros / %', data: bars(datosS.value, 'S', 'count', true), options: options(true, 'registros') },
+    { title: 'Producción del mes por S (partidas)', total: productionTotal(datosS.value), subtitle: periodoLabel.value, unit: 'partidas / %', data: bars(datosS.value, 'S', 'count', true), options: options(true, 'partidas') },
     { title: 'Estopa azul · 12 meses', subtitle: 'Último mes destacado · línea de promedio', unit: 'kg', data: trend(datosEstopaAzul.value), options: historyOptions.value }
   ] },
   { title: 'Día seleccionado', panels: [
     { title: 'Residuos del día', total: formatNumber(totalKg(datosDia.value)) + ' kg', subtitle: diaLabel.value, unit: 'kg / %', data: bars(datosDia.value, 'DESC_MOTIVO', 'TotalKg'), options: options(true) },
-    { title: 'Producción del día', total: productionTotal(datosDiaS.value), subtitle: diaLabel.value, unit: 'registros / %', data: bars(datosDiaS.value, 'S', 'count', true), options: options(true, 'registros') },
+    { title: 'Producción del día por S (partidas)', total: productionTotal(datosDiaS.value), subtitle: diaLabel.value, unit: 'partidas / %', data: bars(datosDiaS.value, 'S', 'count', true), options: options(true, 'partidas') },
     { title: 'Estopa azul · evolución diaria', subtitle: periodoLabel.value, unit: 'kg', data: trend(datosEstopaAzulDiario.value, true), options: dailyOptions.value, line: true }
   ] }
 ])
@@ -415,7 +415,7 @@ const copiarParaWhatsApp = async () => {
     if (datosS.value.length > 0) {
       const total = datosS.value.reduce((sum, d) => sum + toNumber(d.count), 0)
       mensaje += `🏭 *PRODUCCIÓN ÍNDIGO DEL PERIODO*\n`
-      mensaje += `Total registros: *${total.toLocaleString()}*\n\n`
+      mensaje += `Total partidas: *${total.toLocaleString()}*\n\n`
 
       datosS.value.forEach(d => {
         const porcentaje = total > 0 ? ((toNumber(d.count) / total) * 100).toFixed(1) : '0.0'
@@ -442,7 +442,7 @@ const copiarParaWhatsApp = async () => {
     if (datosDiaS.value.length > 0) {
       const total = datosDiaS.value.reduce((sum, d) => sum + toNumber(d.count), 0)
       mensaje += `🏭 *PRODUCCIÓN ÍNDIGO DEL DÍA*\n`
-      mensaje += `Total registros: *${total.toLocaleString()}*\n\n`
+      mensaje += `Total partidas: *${total.toLocaleString()}*\n\n`
 
       datosDiaS.value.forEach(d => {
         const porcentaje = total > 0 ? ((toNumber(d.count) / total) * 100).toFixed(1) : '0.0'

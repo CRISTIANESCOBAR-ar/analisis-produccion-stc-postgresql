@@ -1,5 +1,5 @@
 <template>
-  <div class="w-full h-screen px-2 md:px-4 py-3 flex flex-col relative">
+  <div class="quality-page w-full px-2 md:px-4 py-3 flex flex-col relative">
     <!-- Overlay de carga para toda la pantalla -->
     <div v-if="loading" class="fixed inset-0 bg-white/40 backdrop-blur-[2px] flex items-center justify-center z-9999 transition-all duration-300">
       <div class="flex flex-col items-center gap-4 bg-white/90 px-10 py-8 rounded-2xl shadow-2xl border border-blue-100">
@@ -136,7 +136,8 @@
               :class="[`cell-${cell.id}`, cell.colorClass, { 'wrap-text': cell.wrapText }]"
               :style="getCellStyle(cell, gridPlacement(cell))"
             >
-              {{ cell.text }}
+              <span v-if="cell.vertical" class="sector-vertical-text">{{ cell.text }}</span>
+              <template v-else>{{ cell.text }}</template>
             </div>
           </div>
         </div>
@@ -147,7 +148,7 @@
       <div class="flex flex-col gap-2 flex-1 min-h-0 min-w-0">
 
         <!-- Gráfico de Eficiencias y Roturas -->
-        <div ref="chartContainerRef" class="flex-1 min-h-0 shadow border border-slate-200 rounded bg-white flex flex-col overflow-hidden">
+        <div ref="chartContainerRef" class="efficiency-chart flex-1 min-h-0 shadow border border-slate-200 rounded bg-white flex flex-col overflow-hidden">
           <div class="flex items-center justify-between bg-gray-100 text-slate-800 px-2 py-1.5 text-xs font-semibold border-b border-slate-200 chart-header shrink-0">
             <!-- Título completo para pantallas grandes -->
             <span class="whitespace-nowrap hidden xl:block">Eficiencias y Roturas de Trama 105 - Tejeduría</span>
@@ -179,7 +180,7 @@
               </button>
             </div>
           </div>
-          <div class="flex-1 p-3 overflow-hidden">
+          <div class="relative flex-1 min-h-0 p-3 overflow-hidden">
             <canvas ref="chartCanvas"></canvas>
           </div>
         </div>
@@ -188,7 +189,7 @@
         <!-- Tablas PTS/100M² POR DEFECTO — DÍA + MES side-by-side -->
       <div
         v-if="defectosData.rows.length > 0 || defectosDataDay.rows.length > 0 || defectosData.loading || defectosDataDay.loading"
-        class="flex gap-3 w-full"
+        class="defects-tables flex gap-3 w-full shrink-0"
       >
 
         <!-- ── TABLA DÍA ───────────────────────────────────────── -->
@@ -223,7 +224,7 @@
               </button>
             </div>
           </div>
-          <div class="overflow-y-auto" :style="showAllDefectosDay ? 'max-height:480px' : 'max-height:280px'">
+          <div class="overflow-y-auto" :style="showAllDefectosDay ? 'max-height:480px' : undefined">
             <div v-if="defectosDataDay.loading" class="flex items-center justify-center py-6 text-xs text-slate-400 px-4">Cargando...</div>
             <table v-else class="text-xs border-collapse w-full">
               <thead class="sticky top-0 z-10">
@@ -312,7 +313,7 @@
               </button>
             </div>
           </div>
-          <div class="overflow-y-auto" :style="showAllDefectos ? 'max-height:480px' : 'max-height:280px'">
+          <div class="overflow-y-auto" :style="showAllDefectos ? 'max-height:480px' : undefined">
             <div v-if="defectosData.loading" class="flex items-center justify-center py-6 text-xs text-slate-400 px-4">Cargando...</div>
             <table v-else class="text-xs border-collapse w-full">
               <thead class="sticky top-0 z-10">
@@ -415,7 +416,7 @@ import tippy from 'tippy.js'
 import 'tippy.js/dist/tippy.css'
 import html2canvas from 'html2canvas'
 import { generateExcelReport, downloadExcel } from '../../utils/excelGenerator.js'
-import { copyTableToClipboard as copyCanvasImageToClipboard, generateTableImage } from '../../utils/canvasTableRenderer.js'
+import { domToBlob } from 'modern-screenshot'
 
 // Registrar componentes de Chart.js
 Chart.register(...registerables, ChartDataLabels)
@@ -1474,8 +1475,8 @@ const excelCells = computed(() => {
   },
 
   // Fila 26 (rowIndex 22) - ACAB / ENC URD %
-  { id: 'C26', rowIndex: 22, colIndex: 2, colSpan: 2, rowSpan: 1, text: 'ENC URD %', smallFont: true, bgColor: '#E8D5F0', thickBottomBorder: true, wrapText: true },
-  { id: 'G26', rowIndex: 22, colIndex: 4, colSpan: 3, rowSpan: 1, text: fmtPct2(acabamentoData.value.day.metaEncUrd), bgColor: '#E8D5F0', thickBottomBorder: true },
+  { id: 'C26', rowIndex: 22, colIndex: 2, colSpan: 2, rowSpan: 1, text: 'ENC URD %', smallFont: true, bgColor: '#E8D5F0', wrapText: true },
+  { id: 'G26', rowIndex: 22, colIndex: 4, colSpan: 3, rowSpan: 1, text: fmtPct2(acabamentoData.value.day.metaEncUrd), bgColor: '#E8D5F0' },
   { 
     id: 'J26', 
     rowIndex: 22, 
@@ -1484,8 +1485,7 @@ const excelCells = computed(() => {
     rowSpan: 1, 
     text: fmtPct2(acabamentoData.value.day.encUrdPct),
     color: acabamentoData.value.day.encUrdPct >= acabamentoData.value.day.metaEncUrd ? '#3C7D22' : '#FF0000',
-    bgColor: '#E8D5F0',
-    thickBottomBorder: true
+    bgColor: '#E8D5F0'
   },
   { 
     id: 'M26', 
@@ -1495,8 +1495,7 @@ const excelCells = computed(() => {
     rowSpan: 1, 
     text: fmtPct2(acabamentoData.value.month.encUrdPct),
     color: acabamentoData.value.month.encUrdPct >= acabamentoData.value.month.metaEncUrd ? '#3C7D22' : '#FF0000',
-    bgColor: '#E8D5F0',
-    thickBottomBorder: true
+    bgColor: '#E8D5F0'
   },
   { 
     id: 'P26', 
@@ -1512,8 +1511,7 @@ const excelCells = computed(() => {
       return (diff >= 0 ? '+' : '') + fmtPct2(diff)
     })(),
     color: (acabamentoData.value.month.encUrdPct - acabamentoData.value.day.metaEncUrd) >= 0 ? '#3C7D22' : '#FF0000',
-    bgColor: '#E8D5F0',
-    thickBottomBorder: true
+    bgColor: '#E8D5F0'
   }
 ]})
 
@@ -1583,10 +1581,11 @@ function getCellStyle(cell, placement) {
   return {
     ...placement,
     ...(cell.color && { color: cell.color }),
-    ...(cell.vertical && { writingMode: 'vertical-rl', textOrientation: 'mixed', transform: 'rotate(180deg)' }),
+    ...(cell.vertical && { writingMode: 'vertical-rl', textOrientation: 'mixed' }),
     ...(cell.smallFont && { fontSize: '8pt' }),
     ...(cell.bgColor && { background: cell.bgColor }),
-    ...(cell.thinBorders && { borderLeft: '1px solid #0C769E', borderBottom: '1px solid #0C769E', borderTop: '1px solid #0C769E' }),
+    // The grid already owns the outer left border, including merged sector cells.
+    ...(cell.thinBorders && { borderBottom: '1px solid #0C769E', borderTop: '1px solid #0C769E' }),
     ...(cell.thickTopBorder && { borderTop: '2px solid #0C769E' }),
     ...(cell.thickBottomBorder && { borderBottom: '2px solid #0C769E' }),
     ...(cell.noTopBorder && { borderTop: '0' }),
@@ -2309,62 +2308,18 @@ async function copyDefectosTable(displayRows, total, subtitle, label) {
   }
 }
 
-// Copiar tabla como imagen al portapapeles (usando Canvas 2D directo)
+// Capture the rendered grid so shared images use the same styles as the UI.
 async function copyTableAsImage() {
   try {
-    Toast.fire({
-      icon: 'info',
-      title: 'Generando imagen...',
-      timer: 1500,
-      showConfirmButton: false
-    })
-
-    console.log('📸 Generando imagen con Canvas 2D...')
-
-    // Preparar los datos para el renderer
-    const renderData = {
-      fecha: formattedDate.value,
-      sectores: enrichedRows.value,
-      totals: totals.value,
-      metaTargets: metaTargets.value,
-      differences: differences.value,
-      pts100m2: pts100m2.value,
-      indigoData: indigoData.value,
-      indigoMetas: indigoMetas.value,
-      estopaAzulData: estopaAzulData.value,
-      tecelagemData: tecelagemData.value,
-      acabamentoData: acabamentoData.value
-    }
-
-    // Copiar imagen al portapapeles usando Canvas 2D
-    await copyCanvasImageToClipboard(renderData)
-
-    Toast.fire({
-      icon: 'success',
-      title: '¡Imagen copiada!',
-      text: 'Pega con Ctrl+V donde quieras'
-    })
-
-    console.log('✅ Imagen copiada al portapapeles con Canvas 2D')
+    await copyTableImageFromUI()
   } catch (error) {
-    console.error('❌ Error copiando imagen:', error)
-    
-    // Intentar fallback con captura directa de la UI
-    try {
-      console.log('⚠️ Intentando fallback con html2canvas...')
-      await copyTableAsImageFallback()
-    } catch (fallbackError) {
-      Toast.fire({
-        icon: 'error',
-        title: 'Error al copiar imagen',
-        text: error.message
-      })
-    }
+    console.error('Error copiando imagen de la tabla:', error)
+    Toast.fire({ icon: 'error', title: 'Error al copiar imagen', text: error.message })
   }
 }
 
-// Fallback: capturar la tabla de la UI directamente
-async function copyTableAsImageFallback() {
+// Shared by the copy button and the Excel export action.
+async function copyTableImageFromUI() {
   if (!excelTableRef.value) {
     throw new Error('Tabla no disponible')
   }
@@ -2376,20 +2331,14 @@ async function copyTableAsImageFallback() {
     throw new Error('Grid no encontrado')
   }
 
-  const canvas = await html2canvas(gridElement, {
+  await nextTick()
+  await document.fonts.ready
+  const blob = await domToBlob(gridElement, {
     backgroundColor: '#ffffff',
     scale: 2,
-    useCORS: true,
-    allowTaint: true,
-    logging: false
+    type: 'image/png'
   })
-
-  const blob = await new Promise((resolve, reject) => {
-    canvas.toBlob((b) => {
-      if (b) resolve(b)
-      else reject(new Error('Error creando blob'))
-    }, 'image/png', 1.0)
-  })
+  if (!blob) throw new Error('Error creando imagen de la tabla')
 
   if (navigator.clipboard && navigator.clipboard.write) {
     const clipboardItem = new ClipboardItem({ 'image/png': blob })
@@ -2446,12 +2395,12 @@ async function downloadExcelFormatted() {
       acabamentoData: acabamentoData.value
     }
 
-    // 1. Copiar imagen al portapapeles usando Canvas 2D
+    // 1. Copiar la misma tabla que se muestra en pantalla
     let imageCopied = false
     try {
-      await copyCanvasImageToClipboard(renderData)
+      await copyTableImageFromUI()
       imageCopied = true
-      console.log('✅ Imagen copiada al portapapeles con Canvas 2D')
+      console.log('✅ Imagen de la UI copiada al portapapeles')
     } catch (imgError) {
       console.warn('⚠️ No se pudo copiar imagen:', imgError)
     }
@@ -3017,6 +2966,31 @@ function renderChart() {
 </script>
 
 <style scoped>
+/* The title bar already occupies part of the viewport. Use the outlet height,
+   with natural page scrolling below the supported desktop height. */
+.quality-page {
+  height: 100%;
+  min-height: 686px;
+}
+
+/* Reserve the summaries' content height and let the chart use the remainder. */
+.efficiency-chart {
+  min-height: 200px;
+}
+
+
+@media (max-width: 1600px) {
+  .defects-tables th,
+  .defects-tables td {
+    padding-left: 4px;
+    padding-right: 4px;
+  }
+
+  .defects-tables td:nth-child(3) {
+    white-space: normal;
+  }
+}
+
 .chart-header {
   font-family: Verdana, sans-serif;
 }
@@ -3554,6 +3528,23 @@ function renderChart() {
   border-right: 2px solid #0C769E !important;
 }
 
+/* Rotate only the label, so merged-cell borders keep their physical sides. */
+.sector-vertical-text {
+  transform: rotate(180deg);
+}
+
+/* One continuous separator per sector, including the merged label. */
+.excel-grid :is(.cell-B17, .cell-C19, .cell-G19, .cell-J19, .cell-M19, .cell-P19,
+               .cell-B20, .cell-C24, .cell-G24, .cell-J24, .cell-M24, .cell-P24) {
+  border-bottom: 2px solid #0C769E !important;
+}
+
+/* The preceding sector owns the shared horizontal edge. */
+.excel-grid .cell-B20,
+.excel-grid .cell-B25 {
+  border-top: 0 !important;
+}
+
 /* Borde grueso entre Sec/INDIGO y Variable */
 .cell-B16 {
   border-right: 1.5px solid #0C769E !important;
@@ -3590,6 +3581,18 @@ function renderChart() {
 .cell-P22,
 .cell-P23,
 .cell-P24 {
+  border-left: 1.5px solid #0C769E !important;
+}
+
+/* Match the sector/variable divider used in INDIGO and TECELAGEM. */
+.cell-C25,
+.cell-C26 {
+  border-left: 1.5px solid #0C769E !important;
+}
+
+/* Continue the Sob./Fal. Mes divider through both ACAB rows. */
+.cell-P25,
+.cell-P26 {
   border-left: 1.5px solid #0C769E !important;
 }
 

@@ -241,9 +241,28 @@
                 </div>
               </div>
               <div class="flex items-center gap-2 shrink-0">
+                <button
+                  v-if="chartMode === 'cronologico'"
+                  type="button"
+                  aria-label="Copiar imagen del revisor"
+                  :disabled="copyingImage || loadingChart || !piezasProcesadas.length"
+                  @click="copyRevisorImage"
+                  class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-200 bg-white text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                >{{ copyingImage ? 'Copiando…' : 'Copiar imagen' }}</button>
+                <button
+                  type="button"
+                  aria-label="Descargar PDF de todos los revisores"
+                  :disabled="exportingPdf || loading || !calidadData.length"
+                  @click="exportAllRevisoresPdf"
+                  class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-200 bg-white text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                >{{ exportingPdf ? pdfProgress : 'PDF todos los revisores' }}</button>
                 <span v-if="loadingChart" class="text-xs text-slate-400 animate-pulse">Cargando piezas...</span>
               </div>
             </div>
+
+            <p v-if="copyImageFeedback" :role="copyImageError ? 'alert' : 'status'" class="text-xs" :class="copyImageError ? 'text-red-700' : 'text-emerald-700'">{{ copyImageFeedback }}</p>
+
+            <p v-if="pdfFeedback" :role="pdfError ? 'alert' : 'status'" class="text-xs" :class="pdfError ? 'text-red-700' : 'text-emerald-700'">{{ pdfFeedback }}</p>
 
             <!-- Stats chips -->
             <div v-if="chartStats && !loadingChart && chartMode !== 'cronologico'" class="shrink-0 flex items-center gap-2 text-xs overflow-x-auto whitespace-nowrap">
@@ -342,6 +361,7 @@
                 <span class="text-slate-400 italic">⏸ Descuento automático 11:30–12:00 en el cálculo de velocidad</span>
               </template>
               <template v-else>
+                <span v-if="!cronoHourMode" class="text-slate-500">Etiquetas: m/min · Pasá sobre cada punto para ver el detalle. En zonas densas se priorizan los destacados.</span>
                 <span class="text-slate-400 italic">Eje X = hora real de salida · mayor gap entre puntos = pieza más lenta</span>
               </template>
             </div>
@@ -358,6 +378,10 @@ import { ref, computed, onMounted, nextTick, onUnmounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { Chart, registerables } from 'chart.js'
 import { useDatabase } from '@/composables/useDatabase'
+import { createRevisorShiftChart } from '@/utils/revisorShiftChart'
+import { procesarPiezas, detectarGapsLargos, formatHora, formatPartida, formatSecuencia, formatMinutos, getRevisorStats } from '@/utils/revisorData'
+import { renderRevisorImage } from '@/utils/revisorImage'
+import { downloadRevisoresPdf } from '@/utils/revisoresPdf'
 
 Chart.register(...registerables)
 
@@ -528,6 +552,70 @@ let chartInstance = null
 const chartMode = ref('velocidad') // 'velocidad' | 'cronologico'
 const cronoWindow = ref(null)      // { start: mins, end: mins } | null = turno completo
 const cronoHourMode = ref(false)   // true = ventana fija de 60 min
+const copyingImage = ref(false)
+const copyImageFeedback = ref('')
+const copyImageError = ref(false)
+let copyImageTimer
+const exportingPdf = ref(false)
+const pdfProgress = ref('Generando PDF…')
+const pdfFeedback = ref('')
+const pdfError = ref(false)
+let pdfCancelled = false
+
+async function exportAllRevisoresPdf() {
+  if (exportingPdf.value || loading.value || !calidadData.value.length) return
+  const fecha = selectedDate.value
+  const revisores = calidadData.value.map(row => ({ ...row }))
+  exportingPdf.value = true
+  pdfFeedback.value = ''
+  pdfError.value = false
+  pdfCancelled = false
+  pdfProgress.value = 'Generando PDF…'
+  try {
+    const pages = await downloadRevisoresPdf({
+      fecha, revisores, getPiezas: db.getDesempenoPiezas,
+      isCancelled: () => pdfCancelled,
+      onProgress: ({ current, total }) => { pdfProgress.value = 'Generando ' + current + '/' + total + '…' }
+    })
+    pdfFeedback.value = 'PDF descargado: ' + pages + (pages === 1 ? ' revisor.' : ' revisores, una página por revisor.')
+  } catch (err) {
+    pdfError.value = true
+    pdfFeedback.value = err.message || 'No se pudo generar el PDF de revisores.'
+  } finally { exportingPdf.value = false }
+}
+
+async function copyRevisorImage() {
+  if (copyingImage.value || loadingChart.value || chartMode.value !== 'cronologico' || !chartInstance || !piezasProcesadas.value.length) return
+  copyingImage.value = true
+  copyImageFeedback.value = ''
+  copyImageError.value = false
+  clearTimeout(copyImageTimer)
+  try {
+    if (!navigator.clipboard?.write || !window.ClipboardItem) {
+      throw new Error('El navegador no permite copiar imágenes. Usá HTTPS o localhost y habilitá el portapapeles.')
+    }
+    // Remove the hover tooltip from the exported chart and finish any animation.
+    chartInstance.setActiveElements([])
+    chartInstance.tooltip?.setActiveElements([], { x: 0, y: 0 })
+    chartInstance.update('none')
+    const { start, end } = cronoWindowComputed.value
+    const blob = await renderRevisorImage({
+      chart: chartCanvas.value, revisor: { ...selectedRevisor.value }, fecha: selectedDate.value,
+      vista: cronoHourMode.value ? 'Hora' : 'Turno',
+      rango: formatMinutos(start) + ' – ' + formatMinutos(end), stats: { ...chartStats.value }
+    })
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
+    copyImageFeedback.value = 'Imagen del revisor copiada.'
+  } catch (err) {
+    copyImageError.value = true
+    copyImageFeedback.value = err.name === 'NotAllowedError'
+      ? 'El navegador bloqueó el portapapeles. Habilitá el permiso para copiar imágenes.'
+      : err.message || 'No se pudo copiar la imagen del revisor.'
+  } finally {
+    copyingImage.value = false
+    copyImageTimer = setTimeout(() => { copyImageFeedback.value = '' }, copyImageError.value ? 6000 : 3000)
+  }
+}
 
 function getInitialQueryState() {
   const params = new URLSearchParams(window.location.search)
@@ -539,28 +627,7 @@ function getInitialQueryState() {
   }
 }
 
-const chartStats = computed(() => {
-  const piezas = piezasProcesadas.value
-  if (!piezas.length) return null
-  const turno = piezas[0]._turno
-  const turnoLabel = piezas[0]._turnoLabel
-  const primerPiezaHora = formatHora(piezas[0].Hora)
-  const totalMetros = piezas.reduce((s, p) => s + (Number(p.Metragem) || 0), 0)
-  const totalPiezas = piezas.length
-
-  // m/min jornada: total metros / (ultimo tFin - turnoStart)
-  const turnoStart = piezas[0]._turnoStart
-  const lastTFin = piezas[piezas.length - 1]._tFin
-  const jornadaMin = Math.max(1, lastTFin - turnoStart)
-  const mminJornada = totalMetros / jornadaMin
-
-  // m/min entre piezas: sum of (metros / durNeta) weighted by metros
-  const sumMetrosDelta = piezas.filter(p => p._durNeta > 0).reduce((s,p) => s + Number(p.Metragem), 0)
-  const sumMinDelta = piezas.filter(p => p._durNeta > 0).reduce((s,p) => s + p._durNeta, 0)
-  const mminEntrePiezas = sumMinDelta > 0 ? sumMetrosDelta / sumMinDelta : 0
-
-  return { turno, turnoLabel, primerPiezaHora, totalMetros, totalPiezas, mminJornada, mminEntrePiezas }
-})
+const chartStats = computed(() => getRevisorStats(piezasProcesadas.value))
 
 const cronoWindowComputed = computed(() => {
   const piezas = piezasProcesadas.value
@@ -603,71 +670,6 @@ async function selectRevisor(row) {
   }
 }
 
-// ── Velocity calculation ───────────────────────────────────────────
-
-function horaToMins(horaStr) {
-  const s = String(horaStr || '').replace(/[^0-9]/g, '').padStart(4, '0').slice(-4)
-  const hh = parseInt(s.slice(0, 2))
-  const mm = parseInt(s.slice(2, 4))
-  if (!isFinite(hh) || !isFinite(mm)) return null
-  return hh * 60 + mm
-}
-
-function detectTurno(rawMins) {
-  if (rawMins >= 360 && rawMins < 840)  return { turno:'A', turnoStart:360,  turnoLabel:'06:00' }
-  if (rawMins >= 840 && rawMins < 1320) return { turno:'B', turnoStart:840,  turnoLabel:'14:00' }
-  return                                       { turno:'C', turnoStart:1320, turnoLabel:'22:00' }
-}
-
-// Descuento de descanso: [11:30, 12:00] = [690, 720] minutos
-function descansoDescuento(tIni, tFin) {
-  const BREAK_INI = 690
-  const BREAK_FIN = 720
-  if (tFin <= BREAK_INI || tIni >= BREAK_FIN) return 0
-  return Math.min(tFin, BREAK_FIN) - Math.max(tIni, BREAK_INI)
-}
-
-function procesarPiezas(rawPiezas) {
-  // Parse and sort
-  const sorted = rawPiezas
-    .map(p => ({ ...p, _rawMins: horaToMins(p.Hora) }))
-    .filter(p => p._rawMins !== null)
-    .sort((a, b) => a._rawMins - b._rawMins)
-
-  if (!sorted.length) return []
-
-  const { turno, turnoStart, turnoLabel } = detectTurno(sorted[0]._rawMins)
-
-  // For turno C (22:00+), pieces crossing midnight get +1440
-  const withEffective = sorted.map(p => {
-    let eff = p._rawMins
-    if (turno === 'C' && p._rawMins < 360) eff += 1440
-    return { ...p, _effectiveMins: eff }
-  }).sort((a, b) => a._effectiveMins - b._effectiveMins)
-
-  return withEffective.map((p, idx) => {
-    const tFin = p._effectiveMins
-    const tIni = idx === 0 ? turnoStart : withEffective[idx - 1]._effectiveMins
-    const durBruta = Math.max(0, tFin - tIni)
-    const descuento = descansoDescuento(tIni, tFin)
-    const durNeta = Math.max(1, durBruta - descuento)
-    const metragem = Number(p.Metragem) || 0
-    const mmin = durNeta > 0 ? +(metragem / durNeta).toFixed(2) : null
-
-    return {
-      ...p,
-      _turno: turno,
-      _turnoStart: turnoStart,
-      _turnoLabel: turnoLabel,
-      _tIni: tIni,
-      _tFin: tFin,
-      _durBruta: durBruta,
-      _durNeta: durNeta,
-      _mmin: mmin
-    }
-  })
-}
-
 // ── Chart rendering ────────────────────────────────────────────────
 
 function destroyChart() {
@@ -683,25 +685,6 @@ function renderChart() {
   } else {
     renderVelocidadChart()
   }
-}
-
-// Detecta gaps estadísticamente largos entre rollos (método IQR de Tukey).
-// Retorna { esGapLargo: bool[], umbral: number, mediana: number }
-function detectarGapsLargos(piezas) {
-  const empty = { esGapLargo: piezas.map(() => false), umbral: Infinity, mediana: 0 }
-  if (piezas.length < 4) return empty
-  // _durNeta de la pieza i es el tiempo transcurrido desde la pieza i-1
-  const durs = piezas.slice(1).map(p => p._durNeta).filter(d => d > 0)
-  if (!durs.length) return empty
-  const sorted = [...durs].sort((a, b) => a - b)
-  const q1 = sorted[Math.floor(sorted.length * 0.25)]
-  const q3 = sorted[Math.floor(sorted.length * 0.75)]
-  const iqr = q3 - q1
-  const mediana = sorted[Math.floor(sorted.length * 0.5)]
-  // Umbral: Q3 + 1.5×IQR, mínimo 8 minutos para no disparar en ritmos muy rápidos
-  const umbral = Math.max(q3 + 1.5 * iqr, 8)
-  const esGapLargo = piezas.map((p, i) => i > 0 && p._durNeta >= umbral)
-  return { esGapLargo, umbral, mediana }
 }
 
 // Helper: Generate point styling arrays to highlight "PRIMEIRA Sin Pts" pieces
@@ -917,258 +900,11 @@ function renderVelocidadChart() {
 }
 
 function renderCronologicoChart() {
-  const piezas = piezasProcesadas.value
-  if (!piezas.length || !chartCanvas.value) return
+  if (!piezasProcesadas.value.length || !chartCanvas.value) return
   destroyChart()
-
-  const { start, end } = cronoWindowComputed.value
-  const BREAK_INI = 690
-  const BREAK_FIN = 720
-
-  // Detectar cambio de partida para el gráfico cronológico
-  const cambioPart = piezas.map((p, i) => i > 0 && String(p.Partida) !== String(piezas[i - 1].Partida))
-  const { esGapLargo: esGapLargoCrono, umbral: gapUmbralCrono, mediana: gapMedianaCrono } = detectarGapsLargos(piezas)
-
-  const pointColors = piezas.map((p) => {
-    // El fill siempre refleja la calidad de la pieza: VERDE=PRIMEIRA, NARANJA=SEGUNDA.
-    // La pausa larga se comunica por el borde, la zona sombreada y el tooltip; no cambia el fill.
-    const isFirst = String(p.Qualidade || '').toUpperCase().includes('PRIMEIRA')
-    return isFirst ? 'rgba(34,197,94,0.9)' : 'rgba(249,115,22,0.9)'
-  })
-  const pointBorders = piezas.map((p, i) => {
-    if (cambioPart[i]) return 'rgba(168,85,247,0.9)'  // violeta = cambio de partida
-    if (esGapLargoCrono[i]) return 'rgb(217,119,6)'   // ámbar = viene después de pausa larga
-    const isFirst = String(p.Qualidade || '').toUpperCase().includes('PRIMEIRA')
-    const hasPts = p.Pontuacao != null && Number(p.Pontuacao) !== 0
-    if (isFirst && !hasPts) return 'rgba(249,115,22,0.85)'  // naranja = PRIMEIRA sin puntos informados
-    return isFirst ? 'rgb(22,163,74)' : 'rgb(234,88,12)'
-  })
-  const pointRadii = piezas.map((p, i) => {
-    if (esGapLargoCrono[i] || cambioPart[i]) return 9
-    const isFirst = String(p.Qualidade || '').toUpperCase().includes('PRIMEIRA')
-    const hasPts = p.Pontuacao != null && Number(p.Pontuacao) !== 0
-    return isFirst && !hasPts ? 9 : 6
-  })
-  const pointBorderWidths = piezas.map((p, i) => {
-    if (esGapLargoCrono[i] || cambioPart[i]) return 3
-    const isFirst = String(p.Qualidade || '').toUpperCase().includes('PRIMEIRA')
-    const hasPts = p.Pontuacao != null && Number(p.Pontuacao) !== 0
-    return isFirst && !hasPts ? 3.5 : 1.5
-  })
-  const pointStyles = piezas.map((p, i) => cambioPart[i] ? 'rectRot' : 'circle')
-
-  const ctx = chartCanvas.value.getContext('2d')
-
-  const breakZonePlugin = {
-    id: 'cronBreakZone',
-    beforeDraw(chart) {
-      const { ctx: c, scales } = chart
-      const xScale = scales.xTime
-      const yScale = scales.yMetros
-      if (!xScale || !yScale) return
-      // Zona descanso (almuerzo)
-      const x1 = xScale.getPixelForValue(BREAK_INI)
-      const x2 = xScale.getPixelForValue(BREAK_FIN)
-      if (x2 >= xScale.left && x1 <= xScale.right) {
-        const y1 = yScale.top ; const y2 = yScale.bottom
-        c.save()
-        c.fillStyle = 'rgba(148,163,184,0.18)'
-        c.fillRect(Math.max(x1, xScale.left), y1, Math.min(x2, xScale.right) - Math.max(x1, xScale.left), y2 - y1)
-        if (x1 >= xScale.left) {
-          c.fillStyle = 'rgba(100,116,139,0.6)'
-          c.font = '9px sans-serif'
-          c.fillText('⏸', x1 + 3, y1 + 12)
-        }
-        c.restore()
-      }
-      // Zonas de pausa larga
-      c.save()
-      for (let i = 1; i < piezas.length; i++) {
-        if (!esGapLargoCrono[i]) continue
-        const prev = piezas[i - 1]._effectiveMins
-        const curr = piezas[i]._effectiveMins
-        if (curr < start || prev > end) continue
-        const gx1 = xScale.getPixelForValue(Math.max(prev, start))
-        const gx2 = xScale.getPixelForValue(Math.min(curr, end))
-        if (gx2 <= gx1) continue
-        const gy1 = yScale.top ; const gy2 = yScale.bottom
-        c.fillStyle = 'rgba(245,158,11,0.10)'
-        c.fillRect(gx1, gy1, gx2 - gx1, gy2 - gy1)
-        // Franja izquierda del gap
-        c.fillStyle = 'rgba(245,158,11,0.50)'
-        c.fillRect(gx1, gy1, 2, gy2 - gy1)
-        // Label de duración
-        const durGap = piezas[i]._durNeta
-        c.fillStyle = 'rgba(180,83,9,0.85)'
-        c.font = 'bold 9px Verdana, sans-serif'
-        c.textAlign = 'center'
-        c.fillText(`⏱ ${durGap}'`, (gx1 + gx2) / 2, gy1 + 13)
-      }
-      c.restore()
-    }
-  }
-
-  const pointLabelsPlugin = {
-    id: 'cronPointLabels',
-    afterDatasetsDraw(chart) {
-      const { ctx: c, scales } = chart
-      const xScale = scales.xTime
-      const yScale = scales.yMetros
-      if (!xScale || !yScale) return
-
-      c.save()
-      c.font = '600 9px Verdana, Ubuntu, sans-serif'
-      c.textAlign = 'center'
-
-      piezas.forEach(p => {
-        if (p._effectiveMins < start || p._effectiveMins > end) return
-        const px = xScale.getPixelForValue(p._effectiveMins)
-        const py = yScale.getPixelForValue(Number(p.Metragem) || 0)
-        const metros = `${Number(p.Metragem) || 0} m`
-        const tiempo = `${p._durNeta}'`
-        const vel = p._mmin != null ? `${p._mmin} m/m` : ''
-
-        const lineH = 11
-        // Offset: arriba del punto si hay espacio, abajo si está muy cerca del tope
-        const offset = py - yScale.top < 36 ? 22 : -28
-
-        // Fondo semitransparente para legibilidad
-        const line1 = metros
-        const line2 = vel ? `${tiempo} · ${vel}` : tiempo
-        const boxY = py + offset - lineH
-
-        const isFirst = String(p.Qualidade || '').toUpperCase().includes('PRIMEIRA')
-        c.fillStyle = isFirst ? '#15803d' : '#c2410c'
-        c.fillText(line1, px, boxY + lineH - 1)
-        c.fillStyle = '#475569'
-        c.fillText(line2, px, boxY + lineH * 2 - 1)
-      })
-
-      c.restore()
-    }
-  }
-
-  // Calcular rotación óptima según el gap mínimo entre piezas visibles
-  const visiblePiezas = piezas.filter(p => p._effectiveMins >= start && p._effectiveMins <= end)
-  let minGapMins = Infinity
-  for (let i = 1; i < visiblePiezas.length; i++) {
-    minGapMins = Math.min(minGapMins, visiblePiezas[i]._effectiveMins - visiblePiezas[i - 1]._effectiveMins)
-  }
-  const labelRotation = !cronoHourMode.value ? 0 : minGapMins >= 5 ? 0 : minGapMins >= 3 ? 45 : 90
-
-  chartInstance = new Chart(ctx, {
-    type: 'line',
-    plugins: [breakZonePlugin, pointLabelsPlugin],
-    data: {
-      datasets: [
-        {
-          label: 'Metros / pieza',
-          data: piezas.map(p => ({ x: p._effectiveMins, y: Number(p.Metragem) || 0 })),
-          xAxisID: 'xTime',
-          yAxisID: 'yMetros',
-          borderColor: 'rgba(99,102,241,0.35)',
-          borderWidth: 1.5,
-          borderDash: [5, 4],
-          pointBackgroundColor: pointColors,
-          pointBorderColor: pointBorders,
-          pointBorderWidth: pointBorderWidths,
-          pointRadius: pointRadii,
-          pointStyle: pointStyles,
-          pointHoverRadius: 10,
-          fill: false,
-          tension: 0
-        }
-      ]
-    },
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      parsing: false,
-      interaction: { mode: 'nearest', intersect: false },
-      plugins: {
-        legend: { display: false },
-        tooltip: {
-          backgroundColor: 'rgba(248,250,252,0.97)',
-          borderColor: 'rgba(203,213,225,0.8)',
-          borderWidth: 1,
-          titleColor: '#1e293b',
-          bodyColor: '#475569',
-          titleFont: { size: 12, weight: '600', family: 'Verdana, Ubuntu, sans-serif' },
-          bodyFont: { size: 11, family: 'Verdana, Ubuntu, sans-serif' },
-          padding: 12,
-          cornerRadius: 8,
-          callbacks: {
-            title(items) {
-              const idx = items[0].dataIndex
-              const p = piezas[idx]
-              return [`${p.NombreArticulo || '-'}`, `${formatHora(p.Hora)}  |  ${p.Qualidade}  |  ${formatPartida(p.Partida)} (${formatSecuencia(p)})`]
-            },
-            label(item) {
-              return `  Metros: ${item.parsed.y} m`
-            },
-            afterBody(items) {
-              const idx = items[0].dataIndex
-              const p = piezas[idx]
-              const lines = ['  ─────────────────────────']
-              if (p.Pts100m2 != null) {
-                lines.push(`  Pts/100m²:    ${p.Pts100m2}`)
-              } else {
-                lines.push('  Pts/100m²:    s/d')
-              }
-              if (p.Pontuacao == null || Number(p.Pontuacao) === 0) {
-                lines.push('  Sin puntos en la pieza')
-              }
-              if (p.EficienciaPct != null) lines.push(`  Efic. telar:  ${p.EficienciaPct}%`)
-              if (p.RT105 != null)         lines.push(`  RT/105:        ${p.RT105}`)
-              if (p.RU105 != null)         lines.push(`  RU/105:        ${p.RU105}`)
-              if (p.Telar)                 lines.push(`  Nro telar:     ${p.Telar}`)
-              lines.push(`  Duración: ${p._durNeta} min  |  ${p._mmin ?? '-'} m/min`)
-              if (cambioPart[idx]) {
-                lines.push(`  ◆ Nueva partida: ${formatPartida(p.Partida)}`)
-              }
-              if (esGapLargoCrono[idx]) {
-                const veces = gapMedianaCrono > 0 ? ` (${(p._durNeta / gapMedianaCrono).toFixed(1)}× la mediana)` : ''
-                lines.push(`  ⏱ Pausa previa larga: ${p._durNeta} min${veces}`)
-              }
-              return lines
-            }
-          }
-        }
-      },
-      scales: {
-        xTime: {
-          type: 'linear',
-          min: start,
-          max: end,
-          title: { display: true, text: 'Hora del día', font: { size: 11 } },
-          ticks: {
-            stepSize: cronoHourMode.value ? undefined : 30,
-            font: { size: 9 },
-            maxRotation: labelRotation,
-            minRotation: labelRotation,
-            autoSkip: false,
-            callback(val) { return formatMinutos(val) }
-          },
-          afterBuildTicks(scale) {
-            if (cronoHourMode.value) {
-              const vals = piezas
-                .filter(p => p._effectiveMins >= start && p._effectiveMins <= end)
-                .map(p => p._effectiveMins)
-              if (vals.length) scale.ticks = vals.map(v => ({ value: v }))
-            }
-          },
-          grid: { color: 'rgba(0,0,0,0.05)' }
-        },
-        yMetros: {
-          type: 'linear',
-          position: 'left',
-          title: { display: true, text: 'Metros / pieza', font: { size: 11 } },
-          beginAtZero: true,
-          grid: { color: 'rgba(0,0,0,0.05)' },
-          ticks: { font: { size: 10 } }
-        }
-      }
-    }
+  chartInstance = createRevisorShiftChart({
+    canvas: chartCanvas.value, piezas: piezasProcesadas.value,
+    ...cronoWindowComputed.value, hourMode: cronoHourMode.value
   })
 }
 
@@ -1229,35 +965,7 @@ function formatInteger(num) {
   return Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.')
 }
 
-function formatHora(hora) {
-  if (!hora) return '-'
-  const s = String(hora).replace(/[^0-9]/g, '').padStart(4, '0')
-  return `${s.slice(0, 2)}:${s.slice(2, 4)}`
-}
-
 // Formato partida: 0546312 → 0-5463.12
-function formatPartida(partida) {
-  const s = String(partida || '').replace(/\D/g, '')
-  if (s.length === 7) return `${s[0]}-${s.slice(1, 5)}.${s.slice(5)}`
-  return String(partida || '-')
-}
-
-function formatSecuencia(piezaObj) {
-  const val = piezaObj.Peca || piezaObj.PECA || piezaObj['PEÇA'] || piezaObj['PEçA'] || piezaObj.peca || piezaObj['peça'] || piezaObj.Pieza || piezaObj.PIEZA
-  if (!val) return '000'
-  const str = String(val).trim()
-  if (str.length < 3) return str.padStart(3, '0')
-  return str.slice(-3)
-}
-
-function formatMinutos(mins) {
-  if (mins === null || mins === undefined) return '-'
-  // Handle values > 1440 (turno C crossing midnight)
-  const normalized = ((Math.round(mins) % 1440) + 1440) % 1440
-  const hh = String(Math.floor(normalized / 60)).padStart(2, '0')
-  const mm = String(normalized % 60).padStart(2, '0')
-  return `${hh}:${mm}`
-}
 
 // ── Lifecycle ──────────────────────────────────────────────────────
 
@@ -1296,6 +1004,8 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  clearTimeout(copyImageTimer)
+  pdfCancelled = true
   destroyChart()
 })
 </script>

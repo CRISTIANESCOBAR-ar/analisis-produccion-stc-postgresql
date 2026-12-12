@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "severityFractionOfRange": { "medium": 0.10, "high": 0.25 },
+  "description": "Rangos iniciales de advertencia, no especificaciones de aceptación. Confirmar con laboratorio HVI.",
+  "ranges": {
+    "SCI": [1, 300], "MST": [1, 15], "MIC": [2, 7],
+    "MAT": [0.5, 1.2], "UHML": [15, 45], "UI": [50, 95],
+    "SF": [0, 40], "STR": [10, 60], "ELG": [1, 15],
+    "RD": [30, 90], "PLUS_B": [3, 20], "TrCNT": [0, 500],
+    "TrAR": [0, 10], "TRID": [0, 10]
+  },
+  "weightRelativeTolerance": 0.02,
+  "weightAbsoluteToleranceKg": 1
+}

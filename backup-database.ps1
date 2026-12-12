@@ -9,9 +9,11 @@ param(
     [string]$Reason = ''
 )
 
-$BACKUP_DIR = "C:\stc-produccion-v2\backups"
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$BACKUP_DIR = Join-Path $PSScriptRoot 'backups'
 $BACKUP_DIR_D = "D:\Backups-STC"
-$DATE = Get-Date -Format "yyyy-MM-dd_HH-mm-ss"
+$DATE = Get-Date -Format "yyyy-MM-dd_HH-mm-ss-fffffff"
 $BACKUP_FILENAME = "stc_produccion_$DATE.sql"
 $BACKUP_FILE = "$BACKUP_DIR\$BACKUP_FILENAME"
 $CONTAINER_NAME = "stc_postgres"
@@ -29,15 +31,35 @@ $FOCUSED_TABLES = @(
     'tb_hvi_detalles'
 )
 
+function Get-Sha256 {
+    param([string]$Path)
+    return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash
+}
+
 function Copy-ToSecondaryDisk {
     param(
         [string]$SourceFile
     )
 
-    if ((Test-Path "D:\") -and (Test-Path $SourceFile)) {
-        Copy-Item $SourceFile "$BACKUP_DIR_D\$(Split-Path $SourceFile -Leaf)"
-        Write-Host "Copia guardada en: $BACKUP_DIR_D\$(Split-Path $SourceFile -Leaf)"
+    if (-not (Test-Path 'D:\')) { throw 'La unidad D: no esta disponible: no hay copia secundaria.' }
+    if (-not (Test-Path -LiteralPath $SourceFile)) { throw "No existe el archivo a copiar: $SourceFile" }
+
+    # Copia el respaldo y su archivo .sha256; verifica cada uno por SHA-256 y nunca sobrescribe.
+    foreach ($file in @($SourceFile, "$SourceFile.sha256")) {
+        $target = Join-Path $BACKUP_DIR_D (Split-Path $file -Leaf)
+        if (Test-Path -LiteralPath $target) { throw "El destino secundario ya existe: $target" }
+        Copy-Item -LiteralPath $file -Destination $target
+        if ((Get-Sha256 $file) -ne (Get-Sha256 $target)) { throw "La copia secundaria no coincide con el original: $target" }
     }
+    Write-Host "Copia verificada en: $BACKUP_DIR_D\$(Split-Path $SourceFile -Leaf)"
+}
+
+function Test-DumpComplete {
+    param([string]$Path)
+
+    # El marcador de pg_dump esta en las ultimas lineas (puede seguir un \unrestrict).
+    $tail = Get-Content -LiteralPath $Path -Tail 15 -Encoding UTF8
+    return [bool]($tail | Where-Object { $_ -match '^-- PostgreSQL database dump complete' })
 }
 
 function Invoke-PgDumpToFile {
@@ -46,24 +68,24 @@ function Invoke-PgDumpToFile {
         [string[]]$ExtraArgs = @()
     )
 
-    $dumpArgs = @('exec', $CONTAINER_NAME, 'pg_dump', '-U', 'stc_user', '-d', 'stc_produccion', '--clean', '--if-exists') + $ExtraArgs
-    & podman @dumpArgs | Out-File -FilePath $DestinationFile -Encoding UTF8
-}
+    if (Test-Path -LiteralPath $DestinationFile) { throw "El destino ya existe: $DestinationFile" }
+    $partialFile = "$DestinationFile.partial"
+    $remoteFile = "/tmp/$(Split-Path $DestinationFile -Leaf).partial"
 
-function Remove-OldBackups {
-    param(
-        [string]$Directory,
-        [string]$Filter,
-        [int]$Keep,
-        [string]$Label
-    )
+    # pg_dump escribe el archivo DENTRO del contenedor y se copia en binario:
+    # el pipeline de PowerShell agregaba BOM y convertia LF en CRLF (alteraba los datos COPY).
+    $dumpArgs = @('exec', $CONTAINER_NAME, 'pg_dump', '-U', 'stc_user', '-d', 'stc_produccion', '--clean', '--if-exists', '-f', $remoteFile) + $ExtraArgs
+    & podman @dumpArgs
+    if ($LASTEXITCODE -ne 0) { throw "pg_dump fallo (codigo $LASTEXITCODE)." }
+    & podman cp "${CONTAINER_NAME}:$remoteFile" $partialFile
+    if ($LASTEXITCODE -ne 0) { throw "podman cp fallo (codigo $LASTEXITCODE)." }
+    & podman exec $CONTAINER_NAME rm -f $remoteFile | Out-Null
 
-    if (-not (Test-Path $Directory)) { return }
-    $oldBackups = Get-ChildItem $Directory -Filter $Filter | Sort-Object CreationTime -Descending | Select-Object -Skip $Keep
-    if ($oldBackups) {
-        Write-Host "Eliminando backups antiguos en ${Label}: $($oldBackups.Count)"
-        $oldBackups | Remove-Item -Force
+    if (-not (Test-DumpComplete $partialFile)) {
+        throw "El dump no tiene marcador de finalizacion. Se conserva (NO es un respaldo valido): $partialFile"
     }
+    Move-Item -LiteralPath $partialFile -Destination $DestinationFile
+    "$(Get-Sha256 $DestinationFile)  $(Split-Path $DestinationFile -Leaf)" | Set-Content -LiteralPath "$DestinationFile.sha256" -Encoding ASCII
 }
 
 # Crear directorios si no existen
@@ -71,10 +93,9 @@ if (-not (Test-Path $BACKUP_DIR)) {
     New-Item -ItemType Directory -Path $BACKUP_DIR | Out-Null
     Write-Host "Directorio de backups creado: $BACKUP_DIR"
 }
-if (Test-Path "D:\") {
-    if (-not (Test-Path $BACKUP_DIR_D)) {
-        New-Item -ItemType Directory -Path $BACKUP_DIR_D | Out-Null
-    }
+if (-not (Test-Path 'D:\')) { throw 'La unidad D: no esta disponible: abortando antes de respaldar.' }
+if (-not (Test-Path $BACKUP_DIR_D)) {
+    New-Item -ItemType Directory -Path $BACKUP_DIR_D | Out-Null
 }
 
 Write-Host "Iniciando backup de base de datos..."
@@ -94,15 +115,17 @@ try {
         $fileSizeRounded = [math]::Round($fileSize, 2)
 
         if ($fileSize -lt $MIN_SIZE_MB) {
-            Write-Host "ERROR: Backup muy pequeno ($fileSizeRounded MB) - puede estar vacio. Se elimina."
-            Remove-Item $BACKUP_FILE -Force
-            exit 1
+            Write-Host "ERROR: Backup muy pequeno ($fileSizeRounded MB) - puede estar incompleto. Se conserva para diagnostico."
+            # Conservar el archivo fallido para diagnostico.
+            throw 'Tamano de respaldo insuficiente.'
         }
 
         Write-Host "OK: Backup full completado: $fileSizeRounded MB"
         Copy-ToSecondaryDisk -SourceFile $BACKUP_FILE
-        Remove-OldBackups -Directory $BACKUP_DIR -Filter 'stc_produccion_*.sql' -Keep 7 -Label 'C:'
-        Remove-OldBackups -Directory $BACKUP_DIR_D -Filter 'stc_produccion_*.sql' -Keep 14 -Label 'D:'
+        # Retencion desactivada: conservar todos los respaldos.
+        # Remove-OldBackups -Directory $BACKUP_DIR -Filter 'stc_produccion_*.sql' -Keep 7 -Label 'C:'
+        # Retencion desactivada: conservar todos los respaldos.
+        # Remove-OldBackups -Directory $BACKUP_DIR_D -Filter 'stc_produccion_*.sql' -Keep 14 -Label 'D:'
     }
 
     $focusedArgs = @()
@@ -115,12 +138,14 @@ try {
     $focusedSizeRounded = [math]::Round($focusedSize, 1)
     Write-Host "Backup enfocado: $FOCUSED_FILENAME ($focusedSizeRounded KB)"
     Copy-ToSecondaryDisk -SourceFile $FOCUSED_FILE
-    Remove-OldBackups -Directory $BACKUP_DIR -Filter 'ensayos_criticos_*.sql' -Keep 30 -Label 'C:'
-    Remove-OldBackups -Directory $BACKUP_DIR_D -Filter 'ensayos_criticos_*.sql' -Keep 60 -Label 'D:'
+    # Remove-OldBackups -Directory $BACKUP_DIR -Filter 'ensayos_criticos_*.sql' -Keep 30 -Label 'C:'
+    # Remove-OldBackups -Directory $BACKUP_DIR_D -Filter 'ensayos_criticos_*.sql' -Keep 60 -Label 'D:'
 
     Write-Host "Backup finalizado correctamente."
 
 } catch {
     Write-Host "ERROR en el backup: $_"
-    exit 1
+    throw
 }
+
+

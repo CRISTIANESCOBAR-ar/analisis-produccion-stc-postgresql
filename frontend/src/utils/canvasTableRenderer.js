@@ -631,25 +631,7 @@ function renderCell(ctx, cell) {
     }
   }
   
-  // Borde superior de 3px en la primera fila de TECELAGEM (fila 16)
-  if (cell.rowIndex === 16) {
-    ctx.strokeStyle = COLORS.borderColor
-    ctx.lineWidth = 3
-    ctx.beginPath()
-    ctx.moveTo(x, y)
-    ctx.lineTo(x + width, y)
-    ctx.stroke()
-  }
-  
-  // Borde inferior de 3px en la última fila de TECELAGEM (fila 20)
-  if (cell.rowIndex === 20) {
-    ctx.strokeStyle = COLORS.borderColor
-    ctx.lineWidth = 3
-    ctx.beginPath()
-    ctx.moveTo(x, y + height)
-    ctx.lineTo(x + width, y + height)
-    ctx.stroke()
-  }
+
 }
 
 /**
@@ -679,6 +661,18 @@ export function generateTableCanvas(data) {
   cells.forEach(cell => {
     renderCell(ctx, cell)
   })
+
+  // Draw shared sector separators last: later cell backgrounds must not
+  // erase half the stroke. Match the 2px separators used in the UI.
+  ctx.strokeStyle = COLORS.borderColor
+  ctx.lineWidth = BORDER.medium
+  ctx.beginPath()
+  for (const nextRow of [16, 21]) {
+    const y = getRowY(nextRow)
+    ctx.moveTo(0, y)
+    ctx.lineTo(totalWidth, y)
+  }
+  ctx.stroke()
 
   return canvas
 }

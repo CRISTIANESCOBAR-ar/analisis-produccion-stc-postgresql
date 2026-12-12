@@ -1,5 +1,5 @@
 <template>
-  <div class="w-full h-screen flex flex-col p-1 relative" ref="containerRef">
+  <div class="w-full h-screen flex flex-col p-1 relative" style="font-family: 'Segoe UI', Ubuntu, -apple-system, BlinkMacSystemFont, sans-serif;" ref="containerRef">
     <!-- Overlay de carga -->
     <div v-if="cargando" class="fixed inset-0 bg-white/40 backdrop-blur-xs flex items-center justify-center z-9999 transition-all duration-300">
       <div class="flex flex-col items-center gap-4 bg-white/90 px-10 py-8 rounded-2xl shadow-2xl border border-blue-100">
@@ -21,7 +21,7 @@
       <!-- ── Barra superior ──────────────────────────────────────────────── -->
       <div class="flex items-center justify-between gap-4 shrink-0 mb-3 pb-3 border-b border-slate-100 flex-wrap">
         <div class="flex items-center gap-5">
-          <img src="/LogoSantana.jpg" alt="Santana Textiles" class="h-9 w-auto object-contain opacity-90" />
+          <img :src="'/LogoSantana.jpg'" alt="Santana Textiles" class="h-9 w-auto object-contain opacity-90" />
           <div>
             <h3 class="text-base font-semibold text-slate-800 tracking-tight">Partida en Producción – TEJEDURÍA</h3>
             <p class="text-xs text-slate-400 mt-0.5">Eficiencia, paradas y recorrido por máquinas</p>
@@ -88,8 +88,21 @@
       </div>
 
       <!-- ── No encontrada ───────────────────────────────────────────────── -->
-      <div v-if="datos && !datos.encontrada" class="mb-3 p-4 bg-amber-50 border border-amber-200 rounded-md text-amber-700 text-sm text-center">
-        No se encontraron registros de TEJEDURÍA para la partida <strong>{{ inputPartidaBuscada }}</strong>.
+      <div
+        v-if="datos && !datos.encontrada"
+        data-testid="mensaje-no-encontrada"
+        class="mb-3 p-4 bg-amber-50/90 border border-amber-200/90 rounded-xl text-amber-900 text-sm flex items-start gap-3 shadow-xs"
+        style="font-family: 'Segoe UI', Ubuntu, sans-serif;"
+      >
+        <span class="text-xl shrink-0 mt-0.5">⚠️</span>
+        <div class="flex-1">
+          <p class="font-semibold text-amber-950">
+            No se encontraron registros de TEJEDURÍA para la partida <span class="font-mono font-bold text-amber-900 bg-amber-100/80 px-2 py-0.5 rounded">{{ inputPartidaBuscada }}</span>
+          </p>
+          <p class="text-xs text-amber-800 mt-1">
+            Verifique que el número de partida pertenezca al rango disponible en la base de datos (Roladas <strong>{{ rangoRoladas.roladaMinima || '4875' }}</strong> a <strong>{{ rangoRoladas.roladaMaxima || '5649' }}</strong>). Recuerde que puede ingresar con formato estándar <code class="bg-amber-100/90 px-1 py-0.5 rounded font-mono font-semibold">1-5352.16</code> o numérico directo <code class="bg-amber-100/90 px-1 py-0.5 rounded font-mono font-semibold">1535216</code>.
+          </p>
+        </div>
       </div>
 
       <!-- ════════════════════════════════════════════════════════════════════
@@ -103,7 +116,7 @@
           <!-- Título y Status -->
           <div class="grid grid-cols-[auto_1fr_auto_auto_1fr] items-stretch bg-white border-b border-slate-200">
             <div class="px-3 py-2 border-r border-slate-200 flex items-center">
-              <img src="/LogoSantana.jpg" alt="Logo" class="h-9 w-auto object-contain opacity-90" />
+              <img :src="'/LogoSantana.jpg'" alt="Logo" class="h-9 w-auto object-contain opacity-90" />
             </div>
             <div class="px-4 py-2 flex items-center justify-center font-semibold text-sm text-slate-700 border-r border-slate-200">
               SANTANA TEXTIL CHACO S.A. – UNIDAD V &nbsp;·&nbsp; "EFICIENCIA Y PARADAS"
@@ -413,15 +426,110 @@
       </div>
 
       <!-- ── Estado inicial ─────────────────────────────────────────────── -->
-      <div v-if="!datos && !cargando && !error" class="flex-1 flex flex-col items-center justify-center text-slate-400 gap-3">
-        <div class="w-16 h-16 rounded-2xl bg-slate-100 flex items-center justify-center">
-          <svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8 text-slate-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-            <rect x="2" y="3" width="20" height="14" rx="2"></rect>
-            <path d="M8 21h8M12 17v4"></path>
-          </svg>
+      <div
+        v-if="!datos && !cargando && !error"
+        data-testid="estado-inicial-card"
+        class="flex-1 flex flex-col items-center justify-center p-4 my-auto"
+        style="font-family: 'Segoe UI', Ubuntu, sans-serif;"
+      >
+        <div class="max-w-2xl w-full bg-linear-to-b from-slate-50 to-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-sm flex flex-col gap-6 text-slate-700">
+          
+          <!-- Encabezado de bienvenida -->
+          <div class="flex items-center gap-4 border-b border-slate-100 pb-5">
+            <div class="w-12 h-12 rounded-xl bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-600 shrink-0">
+              <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <circle cx="11" cy="11" r="8"></circle>
+                <path d="m21 21-4.35-4.35"></path>
+              </svg>
+            </div>
+            <div>
+              <h2 class="text-lg font-bold text-slate-900 tracking-tight">Consulta de Partida – TEJEDURÍA</h2>
+              <p class="text-xs text-slate-500 mt-0.5">Trazabilidad completa: roturas en urdido/índigo, recorrido de máquinas y evolución por turno.</p>
+            </div>
+          </div>
+
+          <!-- Tarjetas informativas de ROLADAS e ÍNDIGO en Base de Datos -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <!-- Rolada más antigua -->
+            <div class="p-3.5 rounded-xl border border-slate-200/80 bg-white hover:border-blue-200 transition-colors shadow-2xs">
+              <div class="flex items-center justify-between mb-1.5">
+                <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">ROLADA más antigua</span>
+                <span class="text-xs font-extrabold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-md border border-blue-100">
+                  N° {{ rangoRoladas.roladaMinima || '4875' }}
+                </span>
+              </div>
+              <div class="text-xs text-slate-600 flex flex-col gap-0.5">
+                <span class="text-[11px] text-slate-400">Producción ÍNDIGO:</span>
+                <span class="font-medium text-slate-800">
+                  {{ formatRangoFecha(rangoRoladas.fechasMinima) }}
+                </span>
+              </div>
+            </div>
+
+            <!-- Rolada más nueva -->
+            <div class="p-3.5 rounded-xl border border-slate-200/80 bg-white hover:border-blue-200 transition-colors shadow-2xs">
+              <div class="flex items-center justify-between mb-1.5">
+                <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">ROLADA más nueva</span>
+                <span class="text-xs font-extrabold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-100">
+                  N° {{ rangoRoladas.roladaMaxima || '5649' }}
+                </span>
+              </div>
+              <div class="text-xs text-slate-600 flex flex-col gap-0.5">
+                <span class="text-[11px] text-slate-400">Producción ÍNDIGO:</span>
+                <span class="font-medium text-slate-800">
+                  {{ formatRangoFecha(rangoRoladas.fechasMaxima) }}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Total de roladas registradas -->
+          <div class="flex items-center justify-between px-3.5 py-2.5 bg-slate-50 border border-slate-200/70 rounded-xl text-xs text-slate-600">
+            <span class="flex items-center gap-2">
+              <span class="h-2 w-2 rounded-full bg-emerald-500 animate-pulse"></span>
+              Base de datos sincronizada: <strong>{{ rangoRoladas.totalRoladas || 774 }}</strong> roladas registradas en sector ÍNDIGO
+            </span>
+            <span class="text-[11px] text-slate-400 hidden sm:inline">Período: Ene 2024 – Oct 2026</span>
+          </div>
+
+          <!-- Guía de formato y ejemplos clickeables -->
+          <div class="flex flex-col gap-2 pt-2 border-t border-slate-100">
+            <div class="text-xs text-slate-500 flex items-center gap-1.5">
+              <span>Estructura de búsqueda:</span>
+              <span class="font-mono text-slate-700 font-semibold bg-slate-100 px-1.5 py-0.5 rounded">1-XXXX.YY</span>
+              <span class="text-slate-400 text-[11px]">(donde XXXX es la Rolada e YY la partida/pieza)</span>
+            </div>
+            
+            <div class="flex items-center gap-2 flex-wrap text-xs pt-1">
+              <span class="text-slate-400 text-[11px]">Probar ejemplos:</span>
+              <button
+                type="button"
+                data-testid="chip-ejemplo-5352"
+                @click="seleccionarEjemplo('1-5352.16')"
+                class="px-2.5 py-1 bg-slate-100 hover:bg-blue-50 hover:text-blue-700 border border-slate-200 rounded-lg text-slate-700 font-mono text-[11px] transition-colors cursor-pointer"
+              >
+                1-5352.16
+              </button>
+              <button
+                type="button"
+                @click="seleccionarEjemplo('1-4875.04')"
+                class="px-2.5 py-1 bg-slate-100 hover:bg-blue-50 hover:text-blue-700 border border-slate-200 rounded-lg text-slate-700 font-mono text-[11px] transition-colors cursor-pointer"
+                title="Ejemplo de la rolada más antigua (4875)"
+              >
+                1-4875.04 (Rolada inicial)
+              </button>
+              <button
+                type="button"
+                @click="seleccionarEjemplo('1-5648.04')"
+                class="px-2.5 py-1 bg-slate-100 hover:bg-blue-50 hover:text-blue-700 border border-slate-200 rounded-lg text-slate-700 font-mono text-[11px] transition-colors cursor-pointer"
+                title="Ejemplo de rolada reciente (5648)"
+              >
+                1-5648.04 (Rolada reciente)
+              </button>
+            </div>
+          </div>
+
         </div>
-        <p class="text-sm font-medium text-slate-500">Ingrese un número de partida y presione <strong>Buscar</strong></p>
-        <p class="text-xs text-slate-300">Ej.: 1-5352.16 ó 1535216</p>
       </div>
 
     </main>
@@ -429,7 +537,7 @@
 </template>
 
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import ExcelJS from 'exceljs'
 
 const API = (import.meta.env.VITE_API_BASE || '').replace(/\/$/, '')
@@ -439,6 +547,39 @@ const inputPartidaBuscada = ref('')
 const cargando           = ref(false)
 const error              = ref(null)
 const datos              = ref(null)
+
+const rangoRoladas = ref({
+  roladaMinima: '4875',
+  roladaMaxima: '5649',
+  totalRoladas: 774,
+  fechasMinima: { inicio: '08/01/2024', fin: '10/01/2024' },
+  fechasMaxima: { inicio: '16/10/2026', fin: '17/10/2026' }
+})
+
+function formatRangoFecha(f) {
+  if (!f || !f.inicio) return '–'
+  if (!f.fin || f.inicio === f.fin) return f.inicio
+  return `${f.inicio} al ${f.fin}`
+}
+
+function seleccionarEjemplo(p) {
+  inputPartida.value = p
+  buscar()
+}
+
+onMounted(async () => {
+  try {
+    const res = await fetch(`${API}/api/produccion/partida-tejeduria/rango-roladas`)
+    if (res.ok) {
+      const data = await res.json()
+      if (data && data.roladaMinima) {
+        rangoRoladas.value = data
+      }
+    }
+  } catch (e) {
+    // Mantener valores seguros por defecto
+  }
+})
 
 const enc = computed(() => datos.value?.encabezado || {})
 const tot = computed(() => datos.value?.totales || {})

@@ -1,0 +1,14 @@
+[
+  {
+    "Path": "C:\\stc-mezclas-poc\\backend\\src\\services\\blend\\optimizer.js",
+    "Hash": "A38A08D7D6AC6972169D6990680B57E04616D22F10CCB56AFE731E87A70079DB"
+  },
+  {
+    "Path": "C:\\stc-mezclas-poc\\backend\\src\\helpers\\mixingRules.js",
+    "Hash": "2278B5F089AAE10EC7C35A61FAC4D1AA4D43E1F7B34CF0DBAC83BBFA60CD595E"
+  },
+  {
+    "Path": "C:\\stc-mezclas-poc\\shared\\numbers.js",
+    "Hash": "386E95F38F5D1DAE1AC46F372B096F6FB13435F0773EAEB98C0E018133599508"
+  }
+]

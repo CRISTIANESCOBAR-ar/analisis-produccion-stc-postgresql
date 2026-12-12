@@ -1,6 +1,6 @@
 <template>
   <div class="flex flex-col h-full overflow-hidden bg-linear-to-br from-slate-50 to-blue-50 p-4">
-    <div class="flex items-center justify-between gap-4 mb-4 bg-white/80 backdrop-blur-sm rounded-xl px-4 py-3 shadow-sm border border-slate-200 relative z-100">
+    <div class="flex items-center justify-between gap-4 mb-4 bg-white/80 backdrop-blur-sm rounded-xl px-4 py-3 shadow-sm border border-slate-200 relative z-20">
       <div class="flex items-center gap-2 shrink-0">
         <span class="text-xl">📋</span>
         <h1 class="text-lg font-bold bg-linear-to-r from-indigo-700 to-indigo-500 bg-clip-text text-transparent">
@@ -52,10 +52,10 @@
     </div>
 
     <div class="flex-1 overflow-auto rounded-xl border border-slate-200 bg-white shadow-md">
-      <table class="w-[850px] table-fixed divide-y divide-slate-200 text-xs">
-        <thead class="bg-linear-to-r from-indigo-50 to-indigo-100 sticky top-0 z-20">
+      <table class="w-[882px] table-fixed divide-y divide-slate-200 text-xs">
+        <thead class="bg-linear-to-r from-indigo-50 to-indigo-100 sticky top-0 z-10">
           <tr>
-            <th class="w-28 px-3 py-2.5 text-left font-semibold text-slate-700 bg-indigo-50">Dia</th>
+            <th class="w-36 px-3 py-2.5 text-left font-semibold text-slate-700 bg-indigo-50">Dia</th>
             <th class="w-20 px-3 py-2.5 text-left font-semibold text-slate-700 bg-indigo-50">Metas</th>
             <th class="w-24 px-3 py-2.5 text-left font-semibold text-slate-700 bg-indigo-50">Revisado</th>
             <th class="w-24 px-3 py-2.5 text-left font-semibold text-slate-700 bg-indigo-50">Saldo</th>
@@ -68,7 +68,7 @@
         </thead>
         <tbody>
           <tr v-for="r in monthRows" :key="r.Dia" class="border-b border-slate-100 hover:bg-indigo-50/20">
-            <td class="px-3 py-2.5 text-sm text-slate-700">{{ formatDateLocal(r.Dia) }}</td>
+            <td class="px-3 py-2.5 text-sm text-slate-700 whitespace-nowrap">{{ formatDateLocal(r.Dia) }}</td>
             <td class="px-3 py-2.5 text-sm text-slate-700">{{ formatMeta(r.Revision) }}</td>
             <td class="px-3 py-2.5 text-sm text-slate-700">{{ r.Dia > endDate ? '' : formatRevisado(r.MetrosRevisados) }}</td>
             <td class="px-3 py-2.5 text-sm font-medium" :class="getSaldoClass(r)">

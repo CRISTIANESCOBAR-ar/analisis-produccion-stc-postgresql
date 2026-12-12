@@ -1,0 +1,6 @@
+{
+  "timeZone": "America/Argentina/Buenos_Aires",
+  "turnMinutes": { "A": 480, "B": 480, "C": 480 },
+  "toleranceMinutes": 0.01,
+  "roster": [{ "filial": "05", "prefix": "035", "first": 1, "last": 80, "digits": 3 }]
+}

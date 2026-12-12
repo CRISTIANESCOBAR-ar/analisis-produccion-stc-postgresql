@@ -110,7 +110,7 @@
             </table>
           </div>
 
-          <div class="text-sm text-slate-600">{{ scanStatus }}</div>
+          <div class="text-sm text-slate-600" role="status">{{ scanSummary }}</div>
         </div>
 
         <div class="flex flex-col gap-3 min-h-0">
@@ -259,6 +259,12 @@ const hasPersistedHandle = ref(false)
 const scanStatus = ref('')
 
 const scanList = ref([])
+const scanSummary = computed(() => {
+  const total = scanList.value.length
+  if (!total) return scanStatus.value
+  const saved = scanList.value.filter((item) => item.imp === true).length
+  return `${total} ensayos · ${saved} guardados · ${total - saved} no guardados`
+})
 const selectedTestnr = ref('')
 const fileText = ref('')
 const tblText = ref('')

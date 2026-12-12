@@ -1,0 +1,1 @@
+SELECT maquina,data_base,turno,hora_inicio,hora_final,duracao FROM tb_paradas WHERE ltrim(trim(filial),'0')='5' AND trim(processo)='TEARES' AND ltrim(trim(motivo),'0')='401' AND to_date(data_base,'DD/MM/YYYY') BETWEEN '2026-11-06' AND '2026-11-24' ORDER BY to_date(data_base,'DD/MM/YYYY'),hora_inicio,maquina;

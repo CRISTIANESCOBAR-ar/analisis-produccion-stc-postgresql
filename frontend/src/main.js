@@ -7,11 +7,13 @@ import './components/ensayos/unregister-sw.js'
 import './style.css'
 import App from './App.vue'
 import router from './router'
+import plantaMachines from './plugins/plantaMachines'
 
 const app = createApp(App)
 const pinia = createPinia()
 
 app.use(pinia)
+app.use(plantaMachines)
 // VueTippy debe registrarse ANTES del router para que el directive v-tippy
 // esté disponible cuando se renderice por primera vez SidebarCompact.
 app.use(VueTippy, {

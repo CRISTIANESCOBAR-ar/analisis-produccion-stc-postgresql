@@ -4,12 +4,12 @@
 # Diseñado para Task Scheduler, sin depender de npm run dev ni de la UI.
 # ============================================================
 
-Set-StrictMode -Version Latest
-$ErrorActionPreference = 'Stop'
-
 param(
     [string]$Reason = 'nightly-scheduled'
 )
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
 
 $rootDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $startDbScript = Join-Path $rootDir 'start-db.ps1'

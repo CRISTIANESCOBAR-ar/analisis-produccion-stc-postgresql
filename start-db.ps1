@@ -5,7 +5,7 @@
 #
 # Puerto expuesto: 5433  (host) → 5432 (contenedor)
 # BD:   stc_produccion
-# User: stc_user  /  Pass: stc_password_2026
+# User: stc_user  (la contraseña se define en docker-compose.yml)
 # ============================================================
 
 Set-StrictMode -Version Latest
@@ -16,7 +16,7 @@ $composeDir = "C:\stc-produccion-v2"
 function Test-PodmanApi {
     try {
         podman info --format "{{.Host.RemoteSocket.Path}}" 1>$null 2>$null
-        return $true
+        return ($LASTEXITCODE -eq 0)
     } catch {
         return $false
     }
@@ -41,6 +41,7 @@ $podmanReady = Test-PodmanApi
 if (-not $podmanReady) {
     Write-Host "     Podman machine no está activa. Iniciando..." -ForegroundColor Yellow
     podman machine start
+    if ($LASTEXITCODE -ne 0) { throw 'No se pudo iniciar Podman machine.' }
 
     if (-not (Test-PodmanApi)) {
         throw "Podman no respondió después del arranque. Ejecuta 'podman ps' para validar el socket antes de reintentar."
@@ -59,10 +60,12 @@ if ($containerRunning) {
     Write-Host "     stc_postgres ya estaba corriendo." -ForegroundColor Green
 } elseif ($containerExists) {
     podman start stc_postgres | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'No se pudo iniciar stc_postgres.' }
     Write-Host "     stc_postgres iniciado con podman start." -ForegroundColor Green
 } else {
     Write-Host "     stc_postgres no existe todavía. Creando con compose..." -ForegroundColor Yellow
     podman compose up -d postgres
+    if ($LASTEXITCODE -ne 0) { throw 'No se pudo crear el servicio postgres.' }
 }
 
 # ---------- 3. Esperar hasta que el healthcheck diga healthy ----------
@@ -88,11 +91,12 @@ if ($status -eq "healthy") {
   Puerto:   5433
   BD:       stc_produccion
   Usuario:  stc_user
-  Password: stc_password_2026
 ============================================================
 "@ -ForegroundColor Green
 } else {
     Write-Host "`n[ERROR] El contenedor no alcanzó estado 'healthy' en $maxWait s." -ForegroundColor Red
     Write-Host "Revisa los logs con:  podman logs stc_postgres" -ForegroundColor Yellow
-    exit 1
+    throw 'PostgreSQL no alcanzo estado healthy.'
 }
+
+

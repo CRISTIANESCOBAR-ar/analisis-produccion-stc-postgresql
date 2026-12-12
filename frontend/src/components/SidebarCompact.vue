@@ -10,6 +10,19 @@
       <template v-for="item in groups" :key="item.id || item.sep">
         <div v-if="item.sep" class="w-5 h-px bg-gray-200 my-1 mx-auto flex-none"></div>
 
+        <router-link
+          v-else-if="item.direct"
+          :to="item.direct"
+          :aria-label="item.label"
+          :aria-current="isGroupActive(item) ? 'page' : undefined"
+          v-tippy="{ content: item.label, placement: 'right', theme: 'light', delay: [120, 0] }"
+          class="flex items-center h-10 rounded-lg transition-colors flex-none"
+          :class="[expanded ? 'gap-2.5 px-2' : 'justify-center w-full', isGroupActive(item) ? 'bg-gray-100 text-gray-900 font-medium' : 'text-gray-500 hover:bg-gray-100 hover:text-gray-900']"
+        >
+          <component :is="item.icon" class="w-5 h-5 flex-none" aria-hidden="true" />
+          <span v-if="expanded" class="text-[13px] truncate">{{ item.label }}</span>
+        </router-link>
+
         <!-- Modo expandido: sección acordeón -->
         <div v-else-if="expanded" class="w-full">
           <button
@@ -150,8 +163,10 @@
 <script setup>
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute } from 'vue-router'
+import { navigationGroups } from '../navigation/views.js'
 import {
   BeakerIcon,
+  DocumentChartBarIcon,
   BuildingOffice2Icon,
   CheckBadgeIcon,
   SwatchIcon,
@@ -169,90 +184,8 @@ const expanded = ref(readStoredExpanded())
 const openGroup = ref(null)
 const openSection = ref(null)
 
-const groups = [
-  {
-    id: 'lab',
-    icon: BeakerIcon,
-    label: 'Laboratorio Hilandería',
-    links: [
-      { to: '/resumen', label: 'Resumen Ensayos' },
-      { to: '/resumen-cardas', label: 'Resumen Cardas' },
-      { to: '/resumen-semanal-hilanderia', label: 'Resumen Semanal' },
-      { to: '/analisis-calidad-fibra', label: 'Análisis Calidad Fibra' },
-      { to: '/golden-batch', label: 'Golden Batch (OEE)' },
-      { to: '/informe-auditoria-lote', label: 'Informe Auditoría Lote' },
-      { to: '/resumen-diario', label: 'Resumen Diario' },
-      { to: '/stats', label: 'Gráficos' },
-      // Benninger moved to INDIGO group
-    ],
-  },
-  {
-    id: 'produccion',
-    icon: BuildingOffice2Icon,
-    label: 'Producción',
-    links: [
-      { to: '/trazabilidad-causa-raiz', label: 'Trazabilidad Causa Raíz' },
-      { to: '/hilanderia-a-revisar', label: 'Hilandería a revisar' },
-      { to: '/informe-diario', label: 'Informe STC Diario' },
-      { to: '/velocidad-maquina', label: 'Velocidad Máquina' },
-      { to: '/balance-trazabilidad', label: 'Balance Trazabilidad' },
-    ],
-  },
-  // Inventarios oculto — Materia Prima será mostrada desde otra App
-  { sep: 'sep1' },
-  {
-    id: 'calidad',
-    icon: CheckBadgeIcon,
-    label: 'Control de Calidad',
-    links: [
-      { to: '/calibracion-revisores', label: 'Calibración Revisores' },
-      { to: '/revision-cq', label: 'Metros por Revisor' },
-      { to: '/meta-por-revisor', label: 'Meta por Revisor' },
-      { to: '/desempeno-revisores', label: 'Desempeño Revisores' },
-      { to: '/analisis-mesa-test', label: 'Mesa de Test' },
-      { to: '/calidad-sectores', label: 'Metros por Sector' },
-      { to: '/consulta-calidad-partida', label: 'Consulta Partida' },
-      { to: '/partida-tejeduria', label: 'Partida en Producción' },
-      { to: '/pts-tejeduria', label: 'Pts por Partida' },
-      { to: '/defecto-tejeduria', label: 'Defecto → Partidas' },
-      { to: '/pontos-por-rolada', label: 'PONTOS por Rolada' },
-      { to: '/heatmap-tejeduria', label: 'Mapa Calor Telares' },
-      { to: '/caida-telares', label: 'Caída de Telares' },
-      { to: '/performance-revisores', label: 'Performance Mensual' },
-      { to: '/analisis-eficiencia-calidad', label: 'Eficiencia vs Calidad' },
-      { to: '/analisis-patrones-teje', label: 'Análisis Patrones (IA)' },
-      { to: '/relato-ia-teje', label: 'Relato IA (Tejeduría)' },
-    ],
-  },
-  {
-    id: 'indigo',
-    icon: SwatchIcon,
-    label: 'ÍNDIGO',
-    links: [
-      { to: '/residuos-indigo-tejeduria', label: 'Residuos INDIGO y TEJEDURIA' },
-      { to: '/analisis-residuos-indigo', label: 'Análisis Residuos Índigo' },
-      { to: '/consulta-rolada-indigo', label: 'Consulta ROLADA ÍNDIGO' },
-      { to: '/informe-produccion-indigo', label: 'ROLADAS del Mes' },
-      { to: '/verificacion-partidas-rolada', label: 'Verificación Partidas Rolada' },
-      { to: '/auditoria-rtf-secuencia', label: 'Auditoría RTF Secuencia' },
-      { to: '/benninger-rtf', label: 'Benninger RTF' },
-      { to: '/benninger-impacto', label: 'Benninger Impacto Hilo' },
-      { to: '/seguimiento-roladas', label: 'Seguimiento de Roladas' },
-      { to: '/seguimiento-roladas-fibra', label: 'Seguimiento Roladas + Fibra' },
-      { to: '/grafico-metricas-diarias', label: 'Gráfico Métricas Diarias' },
-    ],
-  },
-  { sep: 'sep2' },
-  {
-    id: 'config',
-    icon: Cog6ToothIcon,
-    label: 'Configuración',
-    links: [
-      { to: '/import-control', label: 'Importar Datos' },
-      { to: '/database-explorer', label: 'Explorador DB' },
-    ],
-  },
-]
+const groupIcons = { planta: DocumentChartBarIcon, lab: BeakerIcon, produccion: BuildingOffice2Icon, calidad: CheckBadgeIcon, indigo: SwatchIcon, config: Cog6ToothIcon }
+const groups = navigationGroups.map(group => group.sep ? group : { ...group, icon: groupIcons[group.id] })
 
 const firstGroupId = groups.find(g => !g.sep)?.id ?? null
 

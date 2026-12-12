@@ -1,11 +1,19 @@
 import fs from 'fs';
 import path from 'path';
+import os from 'node:os';
 import { parse as parseSync } from 'csv-parse/sync';
 import { parse as parseStream } from 'csv-parse';
 import { pipeline } from 'node:stream/promises';
 import { Transform } from 'node:stream';
 import { from as copyFrom } from 'pg-copy-streams';
 import pkg from 'pg';
+import { validateHviRecords } from './services/hviImportValidation.js';
+import { validateTecelagemCsv, inspectTecelagemFile, assertTecelagemReady } from './services/tecelagemImportValidation.js';
+import { importMisturaCsv, MISTURA_TABLE } from './services/misturaImport.js';
+import { importEstoquePecas, ESTOQUE_PECAS_TABLE } from './services/estoquePecasImport.js';
+import { importRomaneio } from './services/romaneioImport.js';
+import { ROMANEIO_TABLE, ROMANEIO_FILE, resolveRomaneioSource, readSnapshot } from './services/romaneioSource.js';
+import { ensureArticulosSchema, preserveFichaBaseline, captureFichas, HISTORY_LOCK } from './services/articulosHistory.js';
 const { Pool } = pkg;
 
 const FULL_TRUNCATE_TABLES = new Set([
@@ -547,7 +555,7 @@ export async function importCSVToTable(client, csvPath, tableName, columnMapping
     const values = {};
     for (const pgCol of pgColumns) {
       // Intentar encontrar la columna correspondiente en el CSV
-      const matchingHeader = headers.find(h => h.toLowerCase() === pgCol.toLowerCase());
+      const matchingHeader = headers.find(h => canonicalColumnKey(h) === canonicalColumnKey(pgCol));
       if (matchingHeader) {
         values[pgCol] = record[matchingHeader] || null;
       } else if (columnMapping) {
@@ -741,6 +749,9 @@ const CSV_TO_TABLE_MAP = {
   'rptAcompDiarioPBI.csv': 'tb_calidad',
   'rptMovimMP.csv': 'tb_calidad_fibra',
   'rptEstMP.csv': 'tb_est_mp',
+  'estoquePecas.csv': ESTOQUE_PECAS_TABLE,
+  [ROMANEIO_FILE]: ROMANEIO_TABLE,
+  'rptMistPadr.csv': MISTURA_TABLE,
   'rpsPosicaoEstoquePRD.csv': 'tb_proceso',
   'rptDefPeca.csv': 'tb_defectos'  // Minúsculas como está en PostgreSQL
 }
@@ -772,6 +783,12 @@ async function ensureMetadataTable(pool) {
   await pool.query(`ALTER TABLE tb_import_metadata ADD COLUMN IF NOT EXISTS last_duration_ms INTEGER`)
   await pool.query(`ALTER TABLE tb_import_metadata ADD COLUMN IF NOT EXISTS last_skipped INTEGER`)
   await pool.query(`ALTER TABLE tb_import_metadata ADD COLUMN IF NOT EXISTS last_mode_reason TEXT`)
+  await pool.query(`ALTER TABLE tb_import_metadata ADD COLUMN IF NOT EXISTS last_validation JSONB`)
+  await pool.query(`ALTER TABLE tb_import_metadata ADD COLUMN IF NOT EXISTS last_delivery_result JSONB`)
+  await pool.query(`CREATE TABLE IF NOT EXISTS tb_hvi_import_validation (
+    id BIGSERIAL PRIMARY KEY, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    csv_file TEXT NOT NULL, report JSONB NOT NULL
+  )`)
 }
 
 /**
@@ -784,6 +801,19 @@ export async function getImportStatus(pool, csvFolderPath) {
   for (const [csvFile, tableName] of Object.entries(CSV_TO_TABLE_MAP)) {
     try {
       const csvPath = path.join(csvFolderPath, csvFile)
+      if (tableName === ROMANEIO_TABLE) {
+        const sourcePath=resolveRomaneioSource(csvFolderPath)
+        const metadata=(await pool.query('SELECT * FROM tb_import_metadata WHERE table_name=$1',[ROMANEIO_TABLE])).rows[0]
+        const snapshot=fs.existsSync(sourcePath)?readSnapshot(sourcePath):null
+        status.push({table:tableName,csvFile,csvPath,csv_file:snapshot?.file||csvFile,
+          xlsx_sheet:sourcePath.toLowerCase().endsWith('.xlsx')?'lista de tecidos':'CSV',
+          status:!snapshot?'MISSING_FILE':metadata?.last_error&&metadata?.last_delivery_result?.source?.sha256===snapshot.hash?'ERROR':!metadata?.last_import_date?'NOT_IMPORTED':!metadata?.last_error&&metadata?.last_delivery_result?.source?.sha256===snapshot.hash?'UP_TO_DATE':'OUTDATED',
+          last_import_date:metadata?.last_import_date||null,rows_imported:metadata?.rows_imported||0,
+          file_mtime:snapshot?.mtime||null,csv_modified:snapshot?.mtime||null,
+          delivery:metadata?.last_delivery_result||null,error:metadata?.last_error||null,
+          import_note:'Romaneos/Entregas por pieza. '+(metadata?.last_mode_reason||'Validación completa, actualización incremental y trazabilidad; sin borrar ausentes.')})
+        continue
+      }
       
       if (!fs.existsSync(csvPath)) {
         status.push({
@@ -793,6 +823,7 @@ export async function getImportStatus(pool, csvFolderPath) {
           xlsx_sheet: 'CSV',
           csvPath,
           status: 'MISSING_FILE',
+          ...(safeTableName(tableName) === 'tb_produccion' ? { productionValidation: inspectTecelagemFile(csvPath) } : {}),
           last_import_date: null,
           file_mtime: null,
           csv_modified: null,
@@ -805,7 +836,7 @@ export async function getImportStatus(pool, csvFolderPath) {
       const fileMtime = stats.mtime
       
       const metadataQuery = await pool.query(
-        'SELECT last_import_date, rows_imported, file_mtime FROM tb_import_metadata WHERE table_name = $1',
+        'SELECT last_import_date, rows_imported, file_mtime, last_validation, last_mode_reason FROM tb_import_metadata WHERE table_name = $1',
         [tableName]
       )
       
@@ -836,7 +867,10 @@ export async function getImportStatus(pool, csvFolderPath) {
         last_import_date: lastImportDate,
         file_mtime: fileMtime,
         csv_modified: fileMtime,
-        rows_imported: rowsImported
+        rows_imported: rowsImported,
+        ...(safeTableName(tableName) === 'tb_produccion' ? { productionValidation: inspectTecelagemFile(csvPath) } : {}),
+        validation: tableName === MISTURA_TABLE ? null : metadataQuery.rows[0]?.last_validation || null,
+        import_note: [MISTURA_TABLE, ESTOQUE_PECAS_TABLE].includes(tableName) ? metadataQuery.rows[0]?.last_mode_reason || null : null
       })
       
     } catch (error) {
@@ -865,7 +899,16 @@ export async function getImportStatus(pool, csvFolderPath) {
  */
 export async function importCSV(pool, tableName, csvPath) {
   await ensureMetadataTable(pool)
+  if (safeTableName(tableName) === MISTURA_TABLE) return importMisturaCsv(pool, csvPath)
+  if (safeTableName(tableName) === ESTOQUE_PECAS_TABLE) return importEstoquePecas(pool, csvPath)
+  if (safeTableName(tableName) === ROMANEIO_TABLE) return importRomaneio(pool, csvPath)
+  const isFichaImport = safeTableName(tableName) === 'tb_fichas'
+  if (isFichaImport) await ensureArticulosSchema(pool)
   const client = await pool.connect()
+  let snapshotFolder = null
+  let importPath = csvPath
+  let fichaSource = null
+  let productionSource = null
   
   try {
     await client.query('BEGIN')
@@ -873,10 +916,59 @@ export async function importCSV(pool, tableName, csvPath) {
     const normalizedTable = safeTableName(tableName)
     const forceCopyTransformed = true
 
-    const strategyInfo = await applyImportStrategy(client, tableName, csvPath)
+    if (isFichaImport) {
+      await client.query(`SELECT pg_advisory_xact_lock(${HISTORY_LOCK})`)
+      await preserveFichaBaseline(client)
+      fichaSource = readSnapshot(csvPath)
+      snapshotFolder = fs.mkdtempSync(path.join(os.tmpdir(), 'stc-fichas-import-'))
+      importPath = path.join(snapshotFolder, path.basename(csvPath))
+      fs.writeFileSync(importPath, fichaSource.bytes)
+    }
+
+    let validation = null
+    if (normalizedTable === 'tb_produccion') {
+      productionSource = readSnapshot(csvPath)
+      const content = productionSource.bytes.toString('utf8')
+      validation = validateTecelagemCsv(content)
+      assertTecelagemReady(validation)
+      snapshotFolder = fs.mkdtempSync(path.join(os.tmpdir(), 'stc-tecelagem-import-'))
+      importPath = path.join(snapshotFolder, path.basename(csvPath))
+      fs.writeFileSync(importPath, content, 'utf8')
+    }
+    if (normalizedTable === 'tb_calidad_fibra') {
+      // Serializar las cargas HVI para comparar siempre con la revisión anterior.
+      await client.query(`SELECT pg_advisory_xact_lock(721541)`)
+      const rules = JSON.parse(fs.readFileSync(new URL('./config/hvi-validation.json', import.meta.url), 'utf8'))
+      const required = ['ID', 'DATA_MOVIMENTO', 'TIPO_MOV', 'PRODUTOR', 'LOTE', 'TIPO', 'LOTE_FIAC', 'MISTURA', 'SEQ', 'QTDE', 'PESO', 'PESO_MEDIO', ...Object.keys(rules.ranges)]
+      const content = fs.readFileSync(csvPath, 'utf8')
+      let mappedHeaders
+      const raw = parseSync(content, {
+        bom: true, trim: true, skip_empty_lines: true, relax_column_count: false, info: true,
+        columns: headers => {
+          const renamed = renameduplicateHeaders(headers)
+          mappedHeaders = renamed.map(h => required.find(k => canonicalColumnKey(k) === canonicalColumnKey(h)) || h)
+          return mappedHeaders
+        }
+      })
+      const missing = required.filter(k => !mappedHeaders?.includes(k))
+      if (missing.length) throw new Error(`Validación HVI: faltan columnas obligatorias: ${missing.join(', ')}`)
+      const records = raw.map(entry => ({ ...entry.record, __csvRow: entry.info.lines }))
+        .filter(row => !shouldSkipRecord(row, mappedHeaders) && String(row[mappedHeaders[0]] ?? '').trim())
+      if (!records.length) throw new Error('Validación HVI: CSV sin registros. Se conserva la tabla vigente.')
+      const previous = await client.query('SELECT last_validation FROM tb_import_metadata WHERE table_name = $1', [tableName])
+      validation = validateHviRecords(records, rules, previous.rows[0]?.last_validation)
+      validation.csvFile = path.basename(csvPath)
+      // Importar exactamente los bytes revisados aunque el exportador reemplace
+      // el CSV compartido mientras se ejecuta la carga.
+      snapshotFolder = fs.mkdtempSync(path.join(os.tmpdir(), 'stc-hvi-import-'))
+      importPath = path.join(snapshotFolder, path.basename(csvPath))
+      fs.writeFileSync(importPath, content, 'utf8')
+    }
+
+    const strategyInfo = await applyImportStrategy(client, tableName, importPath)
     
     const stats = fs.statSync(csvPath)
-    const fileMtime = stats.mtime
+    const fileMtime = productionSource?.mtime || fichaSource?.mtime || stats.mtime
     
     let result
     let modeReason = null
@@ -884,16 +976,16 @@ export async function importCSV(pool, tableName, csvPath) {
 
     if (!isCopyEnabled()) {
       modeReason = 'COPY deshabilitado por IMPORT_COPY_ENABLED'
-      result = await importCSVToTable(client, csvPath, tableName, null)
+      result = await importCSVToTable(client, importPath, tableName, null)
       result.mode = 'insert'
     } else {
       try {
         if (forceCopyTransformed) {
           modeReason = `COPY_RAW omitido: limpieza de headers duplicados/filas resumen (${normalizedTable})`
-          result = await importCSVToTableCopyTransformed(client, csvPath, tableName)
+          result = await importCSVToTableCopyTransformed(client, importPath, tableName)
         } else {
           // Intentar el COPY más rápido posible (stream directo del archivo)
-          result = await importCSVToTableCopyRaw(client, csvPath, tableName)
+          result = await importCSVToTableCopyRaw(client, importPath, tableName)
 
           // Para registrar rows_imported, consultamos COUNT(*) (sin parsear el CSV)
           const countRes = await client.query(`SELECT COUNT(*)::int AS c FROM ${tableName.toLowerCase()}`)
@@ -904,13 +996,19 @@ export async function importCSV(pool, tableName, csvPath) {
         try {
           // Segundo intento: COPY transformado (filtra filas vacías/headers repetidos y permite subset de columnas)
           modeReason = errRaw?.message || 'COPY_RAW no aplicable'
-          result = await importCSVToTableCopyTransformed(client, csvPath, tableName)
+          result = await importCSVToTableCopyTransformed(client, importPath, tableName)
         } catch (errTransformed) {
           copyError = errTransformed
           console.warn(`[IMPORT] COPY falló para ${tableName}, usando fallback INSERT: ${errTransformed.message}`)
           await client.query('ROLLBACK')
           await client.query('BEGIN')
-          result = await importCSVToTable(client, csvPath, tableName, null)
+          if (isFichaImport) {
+            await client.query(`SELECT pg_advisory_xact_lock(${HISTORY_LOCK})`)
+            await preserveFichaBaseline(client)
+          }
+          if (normalizedTable === 'tb_calidad_fibra') await client.query(`SELECT pg_advisory_xact_lock(721541)`)
+          await applyImportStrategy(client, tableName, importPath)
+          result = await importCSVToTable(client, importPath, tableName, null)
           result.mode = 'insert'
           modeReason = modeReason || errRaw?.message || null
         }
@@ -957,12 +1055,20 @@ export async function importCSV(pool, tableName, csvPath) {
       modeReason
     ])
     
+    if (validation) {
+      await client.query('UPDATE tb_import_metadata SET last_validation = $2::jsonb WHERE table_name = $1', [tableName, JSON.stringify(validation)])
+      if (normalizedTable === 'tb_calidad_fibra') await client.query('INSERT INTO tb_hvi_import_validation (csv_file, report) VALUES ($1, $2::jsonb)', [path.basename(csvPath), JSON.stringify(validation)])
+    }
+    const fichaHistory = isFichaImport ? await captureFichas(client, fichaSource) : null
     await client.query('COMMIT')
     
     console.log(`[IMPORT] ✓ ${tableName}: ${result.imported} registros importados (${result.mode || 'insert'})`)
     
     return {
       success: true,
+      fichaHistory,
+      validation: normalizedTable === 'tb_produccion' ? null : validation,
+      productionValidation: normalizedTable === 'tb_produccion' ? validation : null,
       table: tableName,
       rows: result.imported,
       mode: result.mode || 'insert',
@@ -979,6 +1085,7 @@ export async function importCSV(pool, tableName, csvPath) {
     throw error
   } finally {
     client.release()
+    if (snapshotFolder) fs.rmSync(snapshotFolder, { recursive: true, force: true })
   }
 }
 
@@ -987,6 +1094,7 @@ export async function importCSV(pool, tableName, csvPath) {
  */
 export async function importSpecificTables(pool, tableNames, csvFolderPath) {
   const status = await getImportStatus(pool, csvFolderPath)
+  assertTecelagemReady(status.find(s => safeTableName(s.table) === 'tb_produccion').productionValidation)
   const toImport = status.filter(s => tableNames.includes(s.table))
   
   const results = []
@@ -1005,7 +1113,9 @@ export async function importSpecificTables(pool, tableNames, csvFolderPath) {
       results.push({
         success: false,
         table: item.table,
-        error: error.message
+        error: error.message,
+        delivery: error.delivery || null,
+        productionValidation: error.productionValidation || null
       })
     }
   }
@@ -1018,6 +1128,7 @@ export async function importSpecificTables(pool, tableNames, csvFolderPath) {
  */
 export async function importAll(pool, csvFolderPath) {
   const status = await getImportStatus(pool, csvFolderPath)
+  assertTecelagemReady(status.find(s => safeTableName(s.table) === 'tb_produccion').productionValidation)
   const toImport = status.filter(s => s.status === 'OUTDATED' || s.status === 'NOT_IMPORTED')
   
   const results = []
@@ -1036,7 +1147,9 @@ export async function importAll(pool, csvFolderPath) {
       results.push({
         success: false,
         table: item.table,
-        error: error.message
+        error: error.message,
+        delivery: error.delivery || null,
+        productionValidation: error.productionValidation || null
       })
     }
   }
@@ -1050,6 +1163,7 @@ export async function importAll(pool, csvFolderPath) {
  */
 export async function importForceAll(pool, csvFolderPath) {
   const status = await getImportStatus(pool, csvFolderPath)
+  assertTecelagemReady(status.find(s => safeTableName(s.table) === 'tb_produccion').productionValidation)
   const toImport = status.filter(
     (s) => s.status !== 'MISSING_FILE' && s.status !== 'ERROR' && s.csvPath
   )
@@ -1070,7 +1184,9 @@ export async function importForceAll(pool, csvFolderPath) {
       results.push({
         success: false,
         table: item.table,
-        error: error.message
+        error: error.message,
+        delivery: error.delivery || null,
+        productionValidation: error.productionValidation || null
       })
     }
   }
