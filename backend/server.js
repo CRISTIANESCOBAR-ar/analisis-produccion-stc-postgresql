@@ -1,3 +1,4 @@
+import hilanderiaRevisionRoutes from './routes/hilanderia-revision.mjs';
 /* eslint-env node */
 import 'dotenv/config'
 import express from 'express'
@@ -116,6 +117,7 @@ const pool = new Pool({
 })
 
 app.use('/api/database', databaseExplorerRouter(pool));
+app.use('/api/produccion/hilanderia-revision', hilanderiaRevisionRoutes(pool));
 
 function hrMs() {
   return Number(process.hrtime.bigint()) / 1_000_000

@@ -192,6 +192,7 @@ const groups = [
     label: 'Producción',
     links: [
       { to: '/trazabilidad-causa-raiz', label: 'Trazabilidad Causa Raíz' },
+      { to: '/hilanderia-a-revisar', label: 'Hilandería a revisar' },
       { to: '/informe-diario', label: 'Informe STC Diario' },
       { to: '/velocidad-maquina', label: 'Velocidad Máquina' },
       { to: '/balance-trazabilidad', label: 'Balance Trazabilidad' },

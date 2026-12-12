@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
 
 const routes = [
+  { path: '/hilanderia-a-revisar', component: () => import('./components/produccion/HilanderiaRevision.vue'), meta: { title: 'Hilandería a revisar', keywords: ['uster', 'tensorapid', 'open end', 'cardas', 'manuares', 'evolucion', 'cortes', 'ensayos'] } },
   {
     path: '/',
     redirect: '/resumen'
