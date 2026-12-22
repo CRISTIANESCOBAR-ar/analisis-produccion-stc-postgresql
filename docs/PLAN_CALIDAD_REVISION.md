@@ -495,3 +495,15 @@ Se retiró el botón permanente de consulta, ya que la carga se ejecuta al abrir
 El estado de carga se presenta en un recuadro con margen que ocupa el espacio disponible de la vista y centra el mensaje y su indicador, conservando el aviso accesible y la preferencia de movimiento reducido.
 
 La fecha se muestra a la derecha del título como `Fecha: dd-mmm-aa`, reemplazando el texto anterior de fecha operativa, trama y carácter preliminar. El selector de trama y los cálculos permanecen disponibles.
+
+## 28. Estilo de la vista gerencial
+
+Por aprobación de Cristian se adaptó la vista al estilo compacto de Planificación: fondo gris suave, superficies blancas con bordes discretos, barra de filtros y descarga con ícono, encabezados claros, filas alternadas y totales destacados. Se conserva Segoe UI, la distribución y alineación de las grillas, los colores de metas y puntos, el selector de fecha, la carga automática y la descarga del PDF. El cambio es visual y no modifica cálculos, rutas ni el contenido del PDF.
+
+Se ajustó la jerarquía visual para reducir las negritas: los títulos de sección y encabezados usan seminegrita, las celdas de datos peso normal y gris oscuro, y los totales seminegrita sobre fondo suave. El título principal y el valor de la fecha mantienen mayor énfasis; se conservan los colores de metas y puntos. La grilla de artículos crece con sus filas sin scroll vertical interno y se retiró su nota explicativa por solicitud de Cristian.
+
+En Artículos revisados se reemplazó la columna Segunda por Total (Primera más Segunda) y se ordenaron las variantes por ese metraje de mayor a menor. Con once o más variantes se muestran las nueve primeras y una fila Otros; su botón despliega o vuelve a ocultar las variantes restantes con sus códigos, nombres y datos individuales. La fila Total general sigue incluyendo todas las variantes. Otros suma metros y piezas sin puntuación, calcula Primera % sobre sus metros totales y pondera puntos con la suma de puntos y de área de primera proporcionadas por la API. Si faltan bases necesarias, el valor correspondiente queda sin dato. Las variantes con metraje desconocido se ordenan al final y no se consideran cero. No se modificó el PDF ni la consulta de datos.
+
+El fondo del mensaje de carga se cambió a blanco. Se retiró la explicación visible bajo Prioridades por sector y se dio al título el mismo tamaño y peso que al encabezado principal; la condición de candidatos y la necesidad de verificar continuidad se mantienen en los casos correspondientes. Los filtros y el informe comparten una superficie blanca con una línea divisoria tenue; el contenedor ocupa como mínimo la altura disponible cuando hay poco contenido y crece para mostrar informes extensos. Se conserva el datepicker, la consulta automática y la descarga del PDF.
+
+Verificación de estos ajustes: pasaron siete pruebas de los componentes del informe, incluidos orden, agrupación, detalle desplegable y datos incompletos; también se compiló el frontend después de los cambios visuales posteriores. La revisión visual de la versión más reciente queda a cargo de Cristian.

@@ -21,13 +21,14 @@
         </section>
         <section class="resumen-articulos" aria-label="Artículos revisados">
           <h3>Artículos revisados</h3>
-          <div class="tabla tabla-articulos"><table><thead><tr><th>Artículo</th><th>Color</th><th>Nombre</th><th>Trama</th><th>Primera</th><th>Segunda</th><th>1era %</th><th>Pts/100 m²</th><th>Observaciones</th></tr></thead><tbody>
-            <tr v-for="a in data.articulos" :key="a.articulo"><td>{{ codigoArticulo(a.articulo) }}</td><td :class="{ numerico: /^\d+$/.test(colorArticulo(a.articulo)) }">{{ colorArticulo(a.articulo) }}</td><td>{{ a.nombre || '—' }}</td><td>{{ a.trama || '—' }}</td><td>{{ n(a.primera) }}</td><td>{{ n(a.segunda) }}</td><td>{{ decimal(a.primeraPct, 1) }}</td><td>{{ n(a.pts100) }}</td><td class="observaciones">{{ observacionPiezas(a.piezasSinPuntos) }}</td></tr>
-          </tbody><tfoot v-if="data.totalArticulos"><tr><th>Total</th><td></td><td>{{ data.totalArticulos.cantidadArticulos }} {{ data.totalArticulos.cantidadArticulos === 1 ? 'artículo' : 'artículos' }} <small v-if="data.totalArticulos.variantes !== data.totalArticulos.cantidadArticulos">({{ data.totalArticulos.variantes }} variantes)</small></td><td></td><td>{{ n(data.totalArticulos.primera) }}</td><td>{{ n(data.totalArticulos.segunda) }}</td><td>{{ decimal(data.totalArticulos.primeraPct, 1) }}</td><td>{{ n(data.totalArticulos.pts100) }}</td><td class="observaciones">{{ observacionPiezas(data.totalArticulos.piezasSinPuntos) }}</td></tr></tfoot></table><p v-if="!data.articulos.length">Sin artículos para esta selección.</p></div>
-          <p class="nota">Primera y Segunda en metros. 1era % = metros de primera sobre primera y segunda. Puntos ponderados por área de primera con ancho de ficha actual; vigencia histórica pendiente. El conteo agrupa los primeros 10 caracteres del código.</p>
+          <div class="tabla tabla-articulos"><table><thead><tr><th>Artículo</th><th>Color</th><th>Nombre</th><th>Trama</th><th>Total</th><th>Primera</th><th>1era %</th><th>Pts/100 m²</th><th>Observaciones</th></tr></thead><tbody id="detalle-otros-articulos">
+            <tr v-for="a in articulosVisibles" :key="a.articulo"><td>{{ codigoArticulo(a.articulo) }}</td><td :class="{ numerico: /^\d+$/.test(colorArticulo(a.articulo)) }">{{ colorArticulo(a.articulo) }}</td><td>{{ a.nombre || '—' }}</td><td>{{ a.trama || '—' }}</td><td>{{ n(metrosTotales(a)) }}</td><td>{{ n(a.primera) }}</td><td>{{ decimal(a.primeraPct, 1) }}</td><td>{{ n(a.pts100) }}</td><td class="observaciones">{{ observacionPiezas(a.piezasSinPuntos) }}</td></tr>
+            <tr v-if="otros"><td>Otros</td><td>—</td><td><button class="detalle-otros" type="button" :aria-expanded="mostrarOtros" aria-controls="detalle-otros-articulos" @click="mostrarOtros = !mostrarOtros">{{ mostrarOtros ? 'Ocultar' : 'Ver' }} {{ otrosArticulos.length }} variantes</button></td><td>—</td><td>{{ n(otros.total) }}</td><td>{{ n(otros.primera) }}</td><td>{{ decimal(otros.primeraPct, 1) }}</td><td>{{ n(otros.pts100) }}</td><td>{{ observacionPiezas(otros.piezasSinPuntos) }}</td></tr>
+            <tr v-for="a in mostrarOtros ? otrosArticulos : []" :key="`detalle-${a.articulo}`" class="fila-detalle"><td>{{ codigoArticulo(a.articulo) }}</td><td :class="{ numerico: /^\d+$/.test(colorArticulo(a.articulo)) }">{{ colorArticulo(a.articulo) }}</td><td>{{ a.nombre || '—' }}</td><td>{{ a.trama || '—' }}</td><td>{{ n(metrosTotales(a)) }}</td><td>{{ n(a.primera) }}</td><td>{{ decimal(a.primeraPct, 1) }}</td><td>{{ n(a.pts100) }}</td><td>{{ observacionPiezas(a.piezasSinPuntos) }}</td></tr>
+          </tbody><tfoot v-if="data.totalArticulos"><tr><th>Total</th><td></td><td>{{ data.totalArticulos.cantidadArticulos }} {{ data.totalArticulos.cantidadArticulos === 1 ? 'artículo' : 'artículos' }} <small v-if="data.totalArticulos.variantes !== data.totalArticulos.cantidadArticulos">({{ data.totalArticulos.variantes }} variantes)</small></td><td></td><td>{{ n(metrosTotales(data.totalArticulos)) }}</td><td>{{ n(data.totalArticulos.primera) }}</td><td>{{ decimal(data.totalArticulos.primeraPct, 1) }}</td><td>{{ n(data.totalArticulos.pts100) }}</td><td class="observaciones">{{ observacionPiezas(data.totalArticulos.piezasSinPuntos) }}</td></tr></tfoot></table><p v-if="!data.articulos.length">Sin artículos para esta selección.</p></div>
         </section>
       </div>
-      <h3>Prioridades por sector</h3><p class="nota">Hasta dos motivos por sector, ordenados por candidatos y metros registrados de segunda. Los tramos de 40 m o más son candidatos: la continuidad requiere verificación.</p>
+      <h3 class="titulo-prioridades">Prioridades por sector</h3>
       <div class="sectores"><article v-for="s in sectores" :key="s.nombre"><h4>{{ s.nombre }}</h4><p v-if="!s.casos.length">Sin registros de segunda en la selección.</p><div v-for="p in s.casos" :key="p.codigo + p.defecto" class="caso"><strong>{{ p.codigo }} · {{ p.defecto }}</strong><p>{{ m(p.metros) }} registrados · {{ p.registros }} registros</p><p v-if="p.candidatos" class="alerta">{{ p.candidatos }} tramos ≥ 40 m · verificar continuidad y muestras</p><p v-if="s.nombre === 'Tejeduría' && p.telares.length">{{ telar(p).label }} · {{ telar(p).diasAnteriores }} días con igual código en los 30 días anteriores</p><p v-if="p.tramas.length">{{ p.tramas.map(t => `${t.trama}: ${n(t.porcentaje)} %`).join(' · ') }} del metraje revisado por trama</p></div></article></div>
       <h3>Puntos por defecto · primera calidad</h3>
       <p v-if="!puntos">Desglose no disponible.</p><p v-else-if="!puntos.rows.length">Sin puntos registrados para la selección.</p>
@@ -42,10 +43,10 @@ import { ChartBarSquareIcon } from '@heroicons/vue/24/outline'
 import { useDatabase } from '@/composables/useDatabase'
 import { crearInformeGerencialRevision } from '@/utils/informeRevisionPdf'
 const props = defineProps({ fecha: { type: String, default: '' }, tramas: { type: String, default: 'Todas' } })
-const data = ref(null), puntos = ref(null), sectoresData = ref(null), metaSector = ref(null), puntosSector = ref(null), error = ref(''), loading = ref(false), exportando = ref(false)
+const data = ref(null), puntos = ref(null), sectoresData = ref(null), metaSector = ref(null), puntosSector = ref(null), error = ref(''), loading = ref(false), exportando = ref(false), mostrarOtros = ref(false)
 const base = (import.meta.env.VITE_API_BASE || '').replace(/\/$/, ''), db = useDatabase()
 let controller
-function reset() { controller?.abort(); controller = null; data.value = null; puntos.value = null; sectoresData.value = null; metaSector.value = null; puntosSector.value = null; error.value = ''; loading.value = false }
+function reset() { controller?.abort(); controller = null; data.value = null; puntos.value = null; sectoresData.value = null; metaSector.value = null; puntosSector.value = null; mostrarOtros.value = false; error.value = ''; loading.value = false }
 watch(() => [props.fecha, props.tramas], ([fecha]) => { if (fecha) consultar(); else reset() }, { immediate: true }); onBeforeUnmount(reset)
 const n = value => typeof value === 'number' && Number.isFinite(value) ? value.toLocaleString('es-AR', { maximumFractionDigits: 2 }) : '—'
 const m = value => value == null ? '—' : `${n(value)} m`
@@ -53,6 +54,20 @@ const codigoArticulo = value => String(value || '').slice(0, 10) || '—'
 const colorArticulo = value => String(value || '').slice(10) || '—'
 const observacionPiezas = cantidad => cantidad ? `${cantidad} ${cantidad === 1 ? 'pieza' : 'piezas'} sin puntuación` : '—'
 const valor = x => x === null || x === undefined || x === '' || !Number.isFinite(Number(x)) ? null : Number(x)
+const metrosTotales = a => valor(a.primera) === null || valor(a.segunda) === null ? null : valor(a.primera) + valor(a.segunda)
+const articulosOrdenados = computed(() => [...(data.value?.articulos || [])].sort((a, b) => (metrosTotales(b) ?? -Infinity) - (metrosTotales(a) ?? -Infinity)))
+const articulosVisibles = computed(() => articulosOrdenados.value.length > 10 ? articulosOrdenados.value.slice(0, 9) : articulosOrdenados.value)
+const otrosArticulos = computed(() => articulosOrdenados.value.length > 10 ? articulosOrdenados.value.slice(9) : [])
+const otros = computed(() => {
+  const filas = otrosArticulos.value
+  if (!filas.length) return null
+  const completa = filas.every(a => metrosTotales(a) !== null)
+  const primera = completa ? filas.reduce((sum, a) => sum + valor(a.primera), 0) : null
+  const total = completa ? filas.reduce((sum, a) => sum + metrosTotales(a), 0) : null
+  const puntosCompletos = completa && filas.every(a => valor(a.basePuntos) !== null && valor(a.areaPrimera) !== null)
+  const area = puntosCompletos ? filas.reduce((sum, a) => sum + valor(a.areaPrimera), 0) : null
+  return { primera, total, primeraPct: total > 0 ? primera * 100 / total : null, pts100: area > 0 ? filas.reduce((sum, a) => sum + valor(a.basePuntos), 0) * 100 / area : null, piezasSinPuntos: filas.reduce((sum, a) => sum + (valor(a.piezasSinPuntos) ?? 0), 0) }
+})
 const entero = x => valor(x) === null ? '—' : valor(x).toLocaleString('es-AR', { maximumFractionDigits: 0 })
 const decimal = (x, digits) => valor(x) === null ? '—' : valor(x).toLocaleString('es-AR', { minimumFractionDigits: digits, maximumFractionDigits: digits })
 const porcentaje = (x, sector) => decimal(x, sector === 'FIACAO' ? 2 : 1)
@@ -102,5 +117,10 @@ defineExpose({ descargar, exportando, data })
 .tabla-sector .puntos-celda{background:#dbeafe;color:#1e3a5f}
 .fecha-titulo{margin:0 0 0 auto;white-space:nowrap;color:#475569;font-size:15px;font-weight:600}
 .fecha-titulo strong{font-weight:700}
-.cargando{display:flex;align-items:center;justify-content:center;gap:10px;min-height:max(280px,calc(100dvh - 230px));margin:14px 8px 8px;padding:20px;border:1px solid #bfdbfe;border-radius:8px;background:#eff6ff;color:#1e3a5f;font-weight:600;text-align:center}.cargando-icono{width:16px;height:16px;flex-shrink:0;border:2px solid #bfdbfe;border-top-color:#2563eb;border-radius:50%;animation:girar 0.8s linear infinite}@keyframes girar{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.cargando-icono{animation:none}}
+.tabla-articulos{max-height:none}
+.informe{border-color:#e2e8f0;border-radius:6px;padding:14px 16px;box-shadow:0 1px 2px rgb(15 23 42 / 5%)}.cabecera{padding-bottom:10px;border-bottom:1px solid #f1f5f9}.titulo-informe{color:#1e293b}.titulo-icono{color:#1d70b8}.tabla{border-color:#e2e8f0;border-radius:6px}.tabla th{background:#f1f5f9;color:#334155}.tabla td,.tabla th{border-bottom-color:#e2e8f0}.tabla tbody tr:nth-child(even){background:#fafbfc}.tabla-sector th,.tabla-sector td{border-color:#e2e8f0}.tabla-sector .destacado,.tabla-articulos tfoot{background:#f1f5f9}.tabla-sector .puntos-celda{background:#dbeafe;color:#1e3a5f}.sectores article{border-color:#e2e8f0;border-radius:6px;background:#fff}.informe button{border-color:#d8dee6;border-radius:3px;color:#334155}.informe button:hover:not(:disabled){background:#f1f5f9;border-color:#94a3b8}
+.informe h3{color:#334155;font-size:15px;font-weight:600}.informe h4{color:#475569;font-weight:600}.fecha-titulo{color:#64748b;font-weight:500}.fecha-titulo strong{color:#334155;font-weight:700}.tabla th{color:#475569;font-weight:600}.tabla td{color:#475569;font-weight:400}.tabla-sector .destacado,.tabla-articulos tfoot,.tabla-articulos tfoot td,.tabla-articulos tfoot th{font-weight:600}.tabla-sector .meta-cumplida{color:#16803c}.tabla-sector .meta-pendiente{color:#c02626}.tabla-sector .puntos-celda{color:#1e3a5f}
+.informe .titulo-prioridades{color:#1e293b;font-size:22px;font-weight:750;line-height:1.25}
+.informe .detalle-otros{padding:2px 6px;color:#1d70b8;font-size:12px;font-weight:600;cursor:pointer}.fila-detalle td{background:#f8fafc}
+.cargando{display:flex;align-items:center;justify-content:center;gap:10px;min-height:max(280px,calc(100dvh - 230px));margin:14px 8px 8px;padding:20px;border:1px solid #bfdbfe;border-radius:8px;background:#fff;color:#1e3a5f;font-weight:600;text-align:center}.cargando-icono{width:16px;height:16px;flex-shrink:0;border:2px solid #bfdbfe;border-top-color:#2563eb;border-radius:50%;animation:girar 0.8s linear infinite}@keyframes girar{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.cargando-icono{animation:none}}
 </style>
