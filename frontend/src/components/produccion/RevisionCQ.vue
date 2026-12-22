@@ -112,6 +112,8 @@
       </div>
       </div>
 
+    <IncidenciasRevision :fecha="filters.fecha" :tramas="filters.tramas" />
+
     <!-- Layout de dos tablas lado a lado -->
     <div class="mb-4 rounded-xl border border-indigo-200 bg-indigo-50/40 p-3">
       <div class="flex items-center justify-between mb-2">
@@ -551,6 +553,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useDatabase } from '@/composables/useDatabase'
 import { useErrorHandler } from '@/composables/useErrorHandler'
 import { useNotifications } from '@/composables/useNotifications'
+import IncidenciasRevision from './IncidenciasRevision.vue'
 
 const db = useDatabase()
 const { handleError, tryCatch } = useErrorHandler()

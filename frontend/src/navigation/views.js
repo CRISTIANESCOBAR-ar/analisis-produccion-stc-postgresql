@@ -29,6 +29,7 @@ export const navigationGroups = [
       { to: '/trazabilidad-causa-raiz', label: 'Trazabilidad Causa Raíz' },
       { to: '/partidas-por-telar', label: 'Partidas por telar' },
       { to: '/telares-a-revisar', label: 'Telares a revisar' },
+      { to: '/caida-telares', label: 'Caída de Telares' },
       { to: '/hilanderia-a-revisar', label: 'Hilandería a revisar' },
       { to: '/informe-diario', label: 'Informe STC Diario' },
       { to: '/velocidad-maquina', label: 'Velocidad Máquina' },
@@ -45,6 +46,7 @@ export const navigationGroups = [
       { to: '/calibracion-revisores', label: 'Calibración Revisores' },
       { to: '/spot-check', label: 'Spot Check' },
       { to: '/revision-cq', label: 'Metros por Revisor' },
+      { to: '/informe-gerencial-revision', label: 'Informe gerencial de Revisión' },
       { to: '/meta-por-revisor', label: 'Meta por Revisor' },
       { to: '/desempeno-revisores', label: 'Desempeño Revisores' },
       { to: '/analisis-mesa-test', label: 'Mesa de Test' },
@@ -55,7 +57,6 @@ export const navigationGroups = [
       { to: '/defecto-tejeduria', label: 'Defecto → Partidas' },
       { to: '/pontos-por-rolada', label: 'PONTOS por Rolada' },
       { to: '/heatmap-tejeduria', label: 'Mapa Calor Telares' },
-      { to: '/caida-telares', label: 'Caída de Telares' },
       { to: '/performance-revisores', label: 'Performance Mensual' },
       { to: '/analisis-eficiencia-calidad', label: 'Eficiencia vs Calidad' },
       { to: '/analisis-patrones-teje', label: 'Análisis Patrones (IA)' },
@@ -89,4 +90,33 @@ export const navigationGroups = [
     ],
   },
 ]
+
+// Los enlaces planos siguen siendo el catálogo de rutas para búsqueda y títulos.
+// El menú presenta los mismos enlaces agrupados por tarea.
+const qualitySections = [
+  ['Revisión', ['/informe-gerencial-revision', '/revision-cq', '/desempeno-revisores', '/meta-por-revisor', '/performance-revisores']],
+  ['Auditoría', ['/spot-check', '/calibracion-revisores']],
+  ['Mesa de Test', ['/analisis-mesa-test']],
+  ['Calidad por sector', ['/calidad-sectores']],
+  ['Partidas', ['/consulta-calidad-partida', '/partida-tejeduria']],
+  ['Defectos', ['/pts-tejeduria', '/defecto-tejeduria', '/pontos-por-rolada', '/heatmap-tejeduria']],
+  ['Análisis de Tejeduría', ['/analisis-eficiencia-calidad', '/analisis-patrones-teje', '/relato-ia-teje']],
+  ['Stock', ['/stock-piezas']],
+]
+
+export function menuEntries(group) {
+  const links = group.links || []
+  if (group.id === 'calidad') {
+    return qualitySections.map(([label, paths]) => ({
+      label,
+      children: paths.map(path => links.find(link => link.to === path)).filter(Boolean),
+    }))
+  }
+  if (group.id === 'produccion') {
+    const telares = links.filter(link => ['/telares-a-revisar', '/caida-telares'].includes(link.to))
+    return links.filter(link => link.to !== '/caida-telares').map(link =>
+      link.to === '/telares-a-revisar' ? { label: link.label, children: telares } : link)
+  }
+  return links
+}
 

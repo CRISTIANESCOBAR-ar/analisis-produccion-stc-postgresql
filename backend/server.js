@@ -1,5 +1,7 @@
+import { rankingCQSql } from './services/rankingCQ.mjs'
 import partidasTelarRoutes from './routes/partidas-telar.mjs';
 import telaresRevisionRoutes from './routes/telares-revision.mjs';
+import incidenciasRevisionRoutes from './routes/incidencias-revision.mjs';
 import hilanderiaRevisionRoutes from './routes/hilanderia-revision.mjs';
 /* eslint-env node */
 import 'dotenv/config'
@@ -131,6 +133,7 @@ const pool = new Pool({
 app.use('/api/database', databaseExplorerRouter(pool));
 app.use('/api/produccion/stock-pecas', stockPecasRouter(pool));
 app.use('/api/produccion/spot-check', spotCheckRouter(pool));
+app.use('/api/produccion/revision', incidenciasRevisionRoutes(pool));
 app.use('/api/produccion/hvi-corrections', hviCorrectionsRoutes(pool));
 app.use('/api/produccion/fibra-overview', fibraOverviewRoutes(pool));
 app.use('/api/produccion/parte-planta', partePlantaRoutes(pool));
@@ -897,6 +900,10 @@ app.get('/api/produccion/calidad/revision-cq', async (req, res) => {
       return res.status(400).json({ error: 'Se requieren startDate y endDate' })
     }
 
+    if (req.query.ranking === '1') {
+      const result = await query(rankingCQSql(sqlParseDate, sqlParseNumberIntl), [endDate], 'calidad/ranking-cq')
+      return res.json(result.rows)
+    }
     let tramasFilter = ''
     if (tramas === 'ALG 100%') tramasFilter = `AND left("ARTIGO", 1) = 'A'`
     else if (tramas === 'P + E') tramasFilter = `AND left("ARTIGO", 1) = 'Y'`

@@ -41,22 +41,7 @@
             />
           </button>
           <div v-show="openSection === item.id" class="ml-[26px] border-l border-gray-200 pl-2 py-1 space-y-0.5">
-            <router-link
-              v-for="link in item.links"
-              :key="link.to"
-              :to="link.to"
-              class="relative block px-2.5 py-1.5 rounded-md text-[13px] transition-colors"
-              :class="isLinkActive(link)
-                ? 'bg-gray-100 text-gray-900 font-medium'
-                : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900'"
-            >
-              <span
-                v-if="isLinkActive(link)"
-                class="absolute -left-2 top-1/2 -translate-y-1/2 h-4 w-0.5 rounded-full bg-gray-900"
-                aria-hidden="true"
-              ></span>
-              <span class="block truncate">{{ link.label }}</span>
-            </router-link>
+            <SidebarNavigationLinks :entries="menuEntries(item)" />
           </div>
         </div>
 
@@ -144,17 +129,7 @@
         </button>
       </div>
       <nav class="sidebar-scroll flex-1 overflow-y-auto p-2 space-y-0.5">
-        <router-link
-          v-for="link in currentGroup.links"
-          :key="link.to"
-          :to="link.to"
-          class="block px-3 py-2 rounded-md text-[13px] transition-colors"
-          :class="isLinkActive(link)
-            ? 'bg-gray-100 text-gray-900 font-medium'
-            : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900'"
-        >
-          <span class="block truncate">{{ link.label }}</span>
-        </router-link>
+        <SidebarNavigationLinks :entries="menuEntries(currentGroup)" />
       </nav>
     </aside>
   </Transition>
@@ -163,7 +138,8 @@
 <script setup>
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute } from 'vue-router'
-import { navigationGroups } from '../navigation/views.js'
+import { navigationGroups, menuEntries } from '../navigation/views.js'
+import SidebarNavigationLinks from './SidebarNavigationLinks.vue'
 import {
   BeakerIcon,
   DocumentChartBarIcon,
@@ -202,10 +178,6 @@ const activeGroupId = computed(() => {
 
 function isGroupActive(group) {
   return group.links?.some(l => l.to === route?.path) ?? false
-}
-
-function isLinkActive(link) {
-  return route?.path === link.to
 }
 
 function readStoredExpanded() {

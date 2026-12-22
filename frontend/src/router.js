@@ -150,6 +150,11 @@ const routes = [
     component: () => import('./components/produccion/RevisionCQ.vue'), 
     meta: { title: 'Metros por Revisor - Control de Calidad' } 
   },
+  {
+    path: '/informe-gerencial-revision',
+    component: () => import('./components/produccion/InformeGerencialRevisionVista.vue'),
+    meta: { title: 'Informe gerencial de Revisión', keywords: ['calidad', 'revision', 'gerencial', 'defectos', 'revisores'] }
+  },
   { 
     path: '/desempeno-revisores', 
     component: () => import('./components/produccion/DesempenoRevisores.vue'), 
