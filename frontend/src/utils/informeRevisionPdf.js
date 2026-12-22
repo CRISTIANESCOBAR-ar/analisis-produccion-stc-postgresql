@@ -1,5 +1,6 @@
 import { drawRanking, rankingPeriod } from './revisoresRanking.js'
 import { loadHilanderiaPdfAssets } from './hilanderiaPdfAssets.js'
+import { paretoRows, defectoSector } from './defectosPareto.js'
 
 const numero = value => typeof value === 'number' && Number.isFinite(value) ? value.toLocaleString('es-AR', { maximumFractionDigits: 2 }) : 's/d'
 const normalizar = value => String(value ?? '').replace(/[\r\n]+/g, ' ')
@@ -71,42 +72,108 @@ export async function crearInformeDiarioRevision({ fecha, ranking, incidencias, 
   return doc
 }
 
-export async function crearInformeGerencialRevision({ fecha, ranking, informe, puntos }) {
-  if (!fecha || !informe || !Array.isArray(ranking)) throw new Error('Faltan datos para generar el informe.')
-  const mes = rankingPeriod(ranking, 'mes'), dia = rankingPeriod(ranking, 'dia')
-  if (!mes.rows.length || !dia.rows.length) throw new Error('No hay datos de desempeño para la fecha seleccionada.')
-  const { doc, logo, logoWidth } = await crearDocumento(`Informe gerencial de revisión ${fecha}`)
-  drawRanking(doc, fecha, mes, dia, logo, logoWidth)
-  doc.addPage('a4', 'landscape')
-  let y = 14
-  const line = (text, bold = false, size = 9) => {
+export async function crearInformeGerencialRevision({ fecha, informe, puntos, puntosMes }) {
+  if (!fecha || !informe || !Array.isArray(informe.articulos)) throw new Error('Faltan datos para generar el informe.')
+  const { doc, logo, logoWidth } = await crearDocumento('Informe gerencial de revisión ' + fecha)
+  const navy = [30, 51, 77], teal = [14, 116, 144], muted = [71, 85, 105]
+  const text = (value, x, y, width, bold = false, size = 8, color = navy) => {
     doc.setFont('Ubuntu', bold ? 'bold' : 'normal'); doc.setFontSize(size)
-    for (const s of doc.splitTextToSize(normalizar(text), 270)) {
-      if (y > 195) { doc.addPage('a4', 'landscape'); y = 14 }
-      doc.text(s, 12, y); y += size >= 14 ? 8 : 5
-    }
+    doc.setTextColor(...color)
+    doc.text(doc.splitTextToSize(normalizar(value), width)[0] || '', x, y)
   }
-  line(`Calidad y prioridades · ${fecha.split('-').reverse().join('/')} · ${informe.tramas}`, true, 14)
-  line('Fecha operativa DAT_PROD · primera y segunda registradas · cifras preliminares')
-  line('Desempeño: todas las tramas. Calidad: trama seleccionada.')
-  line('Artículos revisados: artículo | trama | primera m | segunda m | primera % | puntos/100 m²', true)
-  for (const a of informe.articulos) line(`${a.articulo} | ${a.trama || 's/d'} | ${numero(a.primera)} | ${numero(a.segunda)} | ${numero(a.primeraPct)} % | ${numero(a.pts100)}${a.piezasSinPuntos ? ` (${a.piezasSinPuntos} piezas sin puntuación)` : ''}`)
-  if (!informe.articulos.length) line('Sin artículos para la selección.')
-  y += 2; line('Prioridades por sector · longitudes registradas de segunda', true, 11)
-  for (const sector of [...new Set(['HILANDERIA', 'INDIGO', 'TEJEDURIA', 'ACABAMENTO', ...informe.prioridades.map(p => p.sector)])]) {
-    const cases = informe.prioridades.filter(p => p.sector === sector).slice(0, 2)
-    for (const p of cases) {
-      const t = p.telares?.[0]
-      line(`${sector} · ${p.codigo} ${p.defecto} · ${numero(p.metros)} m · ${p.candidatos} tramos ≥40 m, continuidad sin verificar`, true)
-      if (sector === 'TEJEDURIA' && t) line(`${t.label} · ${t.diasAnteriores} días previos con igual código (30 días) · asociación a investigar`)
-      if (p.tramas?.length) line(p.tramas.map(t => `${t.trama}: ${numero(t.porcentaje)} %`).join(' · ') + ' del metraje revisado por trama')
-    }
+  const fill = (x, y, w, h, color) => { doc.setFillColor(...color); doc.rect(x, y, w, h, 'F') }
+  const grid = (x, y, widths, height, headerHeight, rowHeight, count) => {
+    doc.setDrawColor(215, 226, 234); doc.setLineWidth(0.15)
+    const width = widths.reduce((sum, w) => sum + w, 0)
+    doc.rect(x, y, width, height)
+    let col = x
+    widths.slice(0, -1).forEach(w => { col += w; doc.line(col, y, col, y + height) })
+    for (let i = 0; i <= count; i++) doc.line(x, y + headerHeight + i * rowHeight, x + width, y + headerHeight + i * rowHeight)
   }
-  y += 2; line('Puntos por defecto en primera · ancho de revisión', true, 11)
-  for (const p of (puntos?.rows || [])) line(`${p.cod_def} ${p.desc_defeito}: ${numero(Number(p.pts_100m2))} puntos/100 m²`)
-  if (!puntos) line('Desglose no disponible.')
-  line('Los puntos por defecto usan una base de área distinta del indicador de artículo con ancho de ficha.')
-  line('Fallas continuas, posiciones y metros únicos requieren verificación. La ficha técnica conserva el detalle.')
+  const total = a => typeof a.primera === 'number' && typeof a.segunda === 'number' ? a.primera + a.segunda : null
+  const articles = [...informe.articulos].sort((a, b) => (total(b) ?? -Infinity) - (total(a) ?? -Infinity))
+  doc.addImage(logo, 'JPEG', 12, 4, logoWidth * 0.52, 9.88, 'santana-logo')
+  text('SANTANA STC / REVISIÓN CQ', 38, 7, 175, true, 7, teal)
+  text('Calidad y prioridades · ' + fecha.split('-').reverse().join('/') + ' · ' + informe.tramas, 38, 13, 245, true, 13)
+  text('Artículos revisados', 12, 20, 273, true, 10, teal)
+  fill(12, 21.5, 273, 5, [236, 241, 246])
+  fill(12, 62, 273, 5.5, [224, 242, 245])
+  grid(12, 21.5, [39, 57, 39, 28, 29, 26, 31, 24], 46, 5, 3.4, 10)
+  text('Artículo / color', 12, 25, 38, true); text('Nombre', 51, 25, 54, true); text('Trama', 108, 25, 35, true)
+  text('Total m', 147, 25, 23, true); text('Primera m', 175, 25, 24, true); text('1era %', 204, 25, 20, true); text('Pts/100 m²', 230, 25, 25, true); text('Sin pts', 261, 25, 24, true)
+  const visible = articles.length > 10 ? articles.slice(0, 9) : articles
+  const articleRow = (a, y) => {
+    text(a.articulo, 12, y, 38); text(a.nombre || '—', 51, y, 54); text(a.trama || '—', 108, y, 35)
+    text(numero(total(a)), 147, y, 23); text(numero(a.primera), 175, y, 24); text(numero(a.primeraPct), 204, y, 20); text(numero(a.pts100), 230, y, 25); text(numero(a.piezasSinPuntos), 261, y, 24)
+  }
+  visible.forEach((a, i) => articleRow(a, 29 + i * 3.4))
+  if (articles.length > 10) {
+    const extra = articles.slice(9), complete = extra.every(a => total(a) !== null)
+    text('Otros (' + extra.length + ' variantes) · detalle en páginas siguientes', 12, 29 + 9 * 3.4, 125)
+    text(complete ? numero(extra.reduce((n, a) => n + total(a), 0)) : 's/d', 147, 29 + 9 * 3.4, 23)
+    text(complete ? numero(extra.reduce((n, a) => n + a.primera, 0)) : 's/d', 175, 29 + 9 * 3.4, 24)
+    const first = complete ? extra.reduce((n, a) => n + a.primera, 0) : null, meters = complete ? extra.reduce((n, a) => n + total(a), 0) : null
+    const bases = extra.every(a => typeof a.basePuntos === 'number' && typeof a.areaPrimera === 'number')
+    const area = bases ? extra.reduce((n, a) => n + a.areaPrimera, 0) : 0
+    text(meters > 0 ? numero(first * 100 / meters) : 's/d', 204, 29 + 9 * 3.4, 20)
+    text(complete && area > 0 ? numero(extra.reduce((n, a) => n + a.basePuntos, 0) * 100 / area) : 's/d', 230, 29 + 9 * 3.4, 25)
+    text(numero(extra.reduce((n, a) => n + (a.piezasSinPuntos || 0), 0)), 261, 29 + 9 * 3.4, 24)
+  }
+  const sum = informe.totalArticulos
+  if (sum) { text('Total general · ' + sum.cantidadArticulos + ' artículos', 12, 66, 100, true); text(numero(total(sum)), 147, 66, 23, true); text(numero(sum.primera), 175, 66, 24, true); text(numero(sum.primeraPct), 204, 66, 20, true); text(numero(sum.pts100), 230, 66, 25, true); text(numero(sum.piezasSinPuntos), 261, 66, 24, true) }
+  text('Puntos por defecto · primera calidad', 12, 74, 273, true, 10, teal)
+  const drawDefects = (data, x, title) => {
+    text(title, x, 79, 130, true, 8, teal)
+    fill(x, 80.5, 132, 4.5, [236, 241, 246])
+    fill(x, 111.6, 132, 5, [224, 242, 245])
+    grid(x, 80.5, [87, 22, 23], 36.1, 4.5, 3.8, 7)
+    text('Defecto', x + 1, 83.8, 84, true, 7, muted)
+    text('Sector', x + 88, 83.8, 20, true, 7, muted)
+    text('Pts/100 m²', x + 110, 83.8, 21, true, 7, muted)
+    if (!data) { text('Desglose no disponible.', x + 1, 89, 130); return }
+    if (!data.rows?.length) { text('Sin puntos registrados.', x + 1, 89, 130); return }
+    const result = paretoRows(data.rows, data.total?.pts_totales || 0, data.total?.area_m2 || 0, 6)
+    const rows = [...result.visible, ...(result.otros ? [result.otros] : [])]
+    rows.forEach((r, i) => { const y = 88 + i * 3.8; text((r.isOtros ? '' : r.cod_def + ' · ') + r.desc_defeito, x + 1, y, 84); text(r.isOtros ? 'Varios' : defectoSector(r.cod_def), x + 88, y, 18); text(numero(Number(r.pts_100m2)), x + 110, y, 21) })
+    text('Total', x + 1, 115, 85, true, 8, teal); text(numero(Number(data.total?.pts_100m2)), x + 110, 115, 21, true, 8, teal)
+  }
+  drawDefects(puntos, 12, 'Día · ' + fecha.split('-').reverse().join('/'))
+  drawDefects(puntosMes, 151, 'Acumulado · 01/' + fecha.slice(5, 7) + '/' + fecha.slice(0, 4) + '–' + fecha.split('-').reverse().join('/'))
+  text('Prioridades por sector', 12, 123, 273, true, 10, teal)
+  const sectors = [...new Set(['HILANDERIA', 'INDIGO', 'TEJEDURIA', 'ACABAMENTO', ...informe.prioridades.map(p => p.sector)])]
+  const cases = sectors.flatMap(sector => informe.prioridades.filter(p => p.sector === sector).slice(0, 2).map(p => ({ ...p, sector })))
+  cases.slice(0, 8).forEach((p, i) => {
+    const x = i % 2 ? 151 : 12, y = 129 + Math.floor(i / 2) * 15
+    fill(x, y - 3.3, 132, 13.5, [248, 250, 252])
+    doc.setDrawColor(215, 226, 234); doc.setLineWidth(0.15); doc.rect(x, y - 3.3, 132, 13.5)
+    text(p.sector + ' · ' + p.codigo + ' ' + p.defecto + ' · ' + numero(p.metros) + ' m', x + 1, y, 130, true, 8, teal)
+    const telar = p.sector === 'TEJEDURIA' && p.telares?.[0] ? p.telares[0].label + ' · ' + p.telares[0].diasAnteriores + ' días previos (30 días) · ' : ''
+    text(telar + (p.candidatos ? p.candidatos + ' tramos ≥40 m · verificar continuidad' : 'Continuidad no verificada'), x + 1, y + 4, 130, false, 8, p.candidatos ? [174, 82, 8] : muted)
+    if (p.tramas?.length) text(p.tramas.map(t => t.trama + ': ' + numero(t.porcentaje) + '%').join(' · ') + ' del metraje por trama', x + 1, y + 8, 130, false, 8, muted)
+  })
+  text('Puntos por defecto: ancho de revisión. Tramos ≥40 m: candidatos; verificar continuidad y muestras.', 12, 196, 273, false, 7)
+  doc.addPage('a4', 'landscape'); let y = 14
+  const encabezadoDetalle = () => {
+    doc.addImage(logo, 'JPEG', 12, 4, logoWidth * 0.52, 9.88, 'santana-logo')
+    text('SANTANA STC / REVISIÓN CQ', 38, 7, 175, true, 7, teal)
+    text('Detalle de artículos revisados · ' + fecha.split('-').reverse().join('/'), 38, 13, 245, true, 13)
+    fill(12, 18, 273, 6, [236, 241, 246])
+    text('Artículo / color', 13, 22, 37, true); text('Nombre', 51, 22, 54, true); text('Trama', 108, 22, 35, true)
+    text('Total m', 147, 22, 23, true); text('Primera m', 175, 22, 24, true); text('1era %', 204, 22, 20, true); text('Pts/100 m²', 230, 22, 25, true); text('Sin pts', 261, 22, 24, true)
+    y = 28
+  }
+  encabezadoDetalle()
+  if (!articles.length) { text('Sin artículos para la selección.', 13, y, 270); y += 6 }
+  for (const a of articles) {
+    if (y > 191) { doc.addPage('a4', 'landscape'); encabezadoDetalle() }
+    articleRow(a, y)
+    doc.setDrawColor(215, 226, 234); doc.setLineWidth(0.15); doc.line(12, y + 1.2, 285, y + 1.2)
+    y += 5
+  }
+  for (const p of cases.slice(8)) {
+    if (y > 191) { doc.addPage('a4', 'landscape'); encabezadoDetalle() }
+    text([p.sector, p.codigo, p.defecto, numero(p.metros) + ' m', p.candidatos + ' tramos ≥40 m · verificar continuidad'].join(' · '), 12, y, 273); y += 5
+  }
   return doc
 }
 

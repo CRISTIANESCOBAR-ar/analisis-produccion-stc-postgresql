@@ -22,8 +22,7 @@ export async function captureTableImage(element,{width=805}={}){
   }finally{clone.remove()}
 }
 
-export async function copyTableImage(element,{filename,width}={}){
-  const image=captureTableImage(element,{width})
+export async function copyImageBlob(image,{filename}={}){
   // Start writing in the click gesture; ClipboardItem accepts a promise for the PNG.
   let write
   try{
@@ -45,4 +44,8 @@ export async function copyTableImage(element,{filename,width}={}){
     downloadBlob(blob,filename||'trazabilidad-oe.png')
     return 'No se pudo copiar al portapapeles. Se descargó la imagen PNG para compartirla.'
   }finally{clearTimeout(timeout)}
+}
+
+export function copyTableImage(element,{filename,width}={}){
+  return copyImageBlob(captureTableImage(element,{width}),{filename})
 }

@@ -7,6 +7,7 @@ import Vista from './InformeGerencialRevisionVista.vue'
 it('comienza en el día anterior y las flechas actualizan la fecha del informe', async () => {
   vi.useFakeTimers(); vi.setSystemTime(new Date('2026-12-20T15:00:00Z'))
   const wrapper = mount(Vista, { global: { directives: { tippy: {} }, stubs: { InformeGerencialRevision: { props: ['fecha', 'tramas'], template: '<div>{{ fecha }} {{ tramas }}</div>' } } } })
+  expect(wrapper.get('header').element.firstElementChild.textContent).toContain('Informe gerencial de revisión · Calidad y prioridades')
   expect(wrapper.text()).toContain('2026-12-19')
   const buttons = wrapper.findAll('.fecha-controls > div.flex button')
   await buttons[1].trigger('click')
@@ -23,6 +24,8 @@ it('ofrece la descarga junto a los filtros cuando hay datos', async () => {
   const wrapper = mount(Vista, { global: { directives: { tippy: {} }, stubs: { InformeGerencialRevision: { props: ['fecha', 'tramas'], data: () => ({ data: {}, exportando: false }), methods: { descargar }, template: '<div />' } } } })
   await nextTick()
   const boton = wrapper.get('header .descargar')
+  expect(boton.text()).toBe('Descargar PDF')
+  expect(boton.attributes('aria-label')).toBe('Descargar informe gerencial en PDF')
   expect(boton.attributes('disabled')).toBeUndefined()
   await boton.trigger('click')
   expect(descargar).toHaveBeenCalledOnce()

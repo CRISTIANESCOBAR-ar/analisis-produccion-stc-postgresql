@@ -39,3 +39,13 @@ it('incluye todos los artículos y pagina el informe gerencial si es necesario',
   const pdf = await crearInformeGerencialRevision({ fecha: '2026-10-19', ranking, informe: { tramas: 'Todas', articulos, prioridades: [] }, puntos: { rows: [] } })
   expect(pdf.getNumberOfPages()).toBeGreaterThan(2)
 })
+
+it('incluye día y acumulado en el informe sin necesitar ranking de revisores', async () => {
+  const desglose = { rows: [{ cod_def: '340', desc_defeito: 'TRAMA', pts_totales: 10, pts_100m2: 2 }], total: { pts_totales: 10, area_m2: 500, pts_100m2: 2 } }
+  const pdf = await crearInformeGerencialRevision({ fecha: '2026-10-19', informe: { tramas: 'Todas', articulos: [], prioridades: [] }, puntos: desglose, puntosMes: desglose })
+  expect(pdf.getNumberOfPages()).toBe(2)
+  const glyphs = text => [...text].map(c => pdf.getFont('Ubuntu', 'bold').metadata.characterToGlyph(c.charCodeAt(0)).toString(16).padStart(4, '0')).join('')
+  const page = pdf.internal.pages[1].join('\n')
+  expect(page).toContain(glyphs('Día · 19/10/2026'))
+  expect(page).toContain(glyphs('Acumulado · 01/10/2026–19/10/2026'))
+})

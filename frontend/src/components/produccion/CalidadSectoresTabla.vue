@@ -1,7 +1,7 @@
 <template>
-  <div class="quality-page w-full px-2 md:px-4 py-3 flex flex-col relative">
+  <div class="quality-page w-full px-2 md:px-4 py-3 flex flex-col relative" :class="{ 'panel-integrado': soloPanel }">
     <!-- Overlay de carga para toda la pantalla -->
-    <div v-if="loading" class="fixed inset-0 bg-white/40 backdrop-blur-[2px] flex items-center justify-center z-9999 transition-all duration-300">
+    <div v-if="loading && !soloPanel" class="fixed inset-0 bg-white/40 backdrop-blur-[2px] flex items-center justify-center z-9999 transition-all duration-300">
       <div class="flex flex-col items-center gap-4 bg-white/90 px-10 py-8 rounded-2xl shadow-2xl border border-blue-100">
         <div class="relative">
           <div class="animate-spin rounded-full h-16 w-16 border-4 border-blue-50 border-t-blue-600"></div>
@@ -21,8 +21,8 @@
       <!-- ── COLUMNA IZQUIERDA: Tabla sectores (altura completa) ── -->
       <div class="quality-card shadow border border-slate-200 rounded overflow-hidden flex flex-col relative shrink-0" style="width: fit-content;">
         
-        <div class="flex items-center justify-between bg-gray-100 text-slate-800 px-2 py-1.5 text-xs font-semibold border-b border-slate-200">
-          <div class="flex items-center gap-1.5">
+        <div class="cabecera-sectores flex items-center justify-between bg-gray-100 text-slate-800 px-2 py-1.5 text-xs font-semibold border-b border-slate-200">
+          <div v-if="!soloPanel" class="flex items-center gap-1.5">
             <div class="custom-datepicker" ref="datepickerRef">
               <input
                 ref="datepickerInputRef" 
@@ -117,9 +117,11 @@
               :disabled="loading"
             >&gt;&gt;</button>
           </div>
+          <span v-if="soloPanel" class="titulo-panel-sector">Metros por Sector <span v-if="loading">· Cargando…</span></span>
           <button
             ref="copyTableBtnRef" 
             @click="copyTableAsImage"
+            :disabled="loading || (soloPanel && !!fetchError)"
             class="inline-flex items-center justify-center w-8 h-8 text-slate-500 hover:text-slate-700 hover:bg-slate-100 rounded transition-colors duration-150"
           >
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -127,7 +129,9 @@
             </svg>
           </button>
         </div>
-        <div ref="excelTableRef" class="overflow-auto flex-1 min-h-0 excel-wrapper">
+        <div v-if="soloPanel && fetchError" role="alert" class="p-3 text-sm text-red-700">No se pudo cargar Metros por Sector.</div>
+        <div v-else-if="soloPanel && loading" role="status" class="p-3 text-sm text-slate-500">Cargando Metros por Sector…</div>
+        <div v-else ref="excelTableRef" class="overflow-auto flex-1 min-h-0 excel-wrapper">
           <div class="excel-grid">
             <div
               v-for="cell in excelCells"
@@ -145,7 +149,7 @@
       </div><!-- fin columna izquierda -->
 
       <!-- ── COLUMNA DERECHA: Gráfico + Tablas defectos ── -->
-      <div class="flex flex-col gap-2 flex-1 min-h-0 min-w-0">
+      <div v-if="!soloPanel" class="flex flex-col gap-2 flex-1 min-h-0 min-w-0">
 
         <!-- Gráfico de Eficiencias y Roturas -->
         <div ref="chartContainerRef" class="efficiency-chart flex-1 min-h-0 shadow border border-slate-200 rounded bg-white flex flex-col overflow-hidden">
@@ -286,7 +290,7 @@
           <div class="flex items-center justify-between bg-gray-100 text-slate-800 px-2 py-1.5 text-xs font-semibold border-b border-slate-200 gap-2">
             <span class="font-bold text-slate-800 whitespace-nowrap">
               Pts/100m²
-              <span class="font-normal text-slate-500"> · MES — {{ chartMonthYear }}</span>
+              <span class="font-normal text-slate-500"> · ACUM. 01–{{ selectedDate.slice(8, 10) }} {{ chartMonthYear }}</span>
               <span v-if="defectosData.total.metros_lin" class="font-normal text-slate-400"> · {{ Number(defectosData.total.metros_lin).toLocaleString('es-AR', { maximumFractionDigits: 0 }) }} m</span>
             </span>
             <div class="flex items-center gap-2 shrink-0">
@@ -408,6 +412,8 @@
 </template>
 
 <script setup>
+import { paretoRows, defectoSector } from '../../utils/defectosPareto.js'
+import { copyDefectosTable as copiarDefectosImagen } from '../../utils/copiarDefectosImagen.js'
 import { computed, onMounted, onUnmounted, ref, watch, nextTick } from 'vue'
 import { Chart, registerables } from 'chart.js'
 import ChartDataLabels from 'chartjs-plugin-datalabels'
@@ -417,6 +423,8 @@ import 'tippy.js/dist/tippy.css'
 import html2canvas from 'html2canvas'
 import { generateExcelReport, downloadExcel } from '../../utils/excelGenerator.js'
 import { domToBlob } from 'modern-screenshot'
+
+const props = defineProps({ soloPanel: { type: Boolean, default: false }, fechaPanel: { type: String, default: '' } })
 
 // Registrar componentes de Chart.js
 Chart.register(...registerables, ChartDataLabels)
@@ -429,7 +437,7 @@ const yesterday = new Date()
 yesterday.setDate(yesterday.getDate() - 1)
 const defaultDate = `${yesterday.getFullYear()}-${String(yesterday.getMonth() + 1).padStart(2, '0')}-${String(yesterday.getDate()).padStart(2, '0')}`
 
-const selectedDate = ref(defaultDate)
+const selectedDate = ref(props.fechaPanel || defaultDate)
 const rows = ref([])
 const loading = ref(false)
 const fetchError = ref('')
@@ -789,39 +797,6 @@ const defectosDataDay = ref({
 })
 const showAllDefectos    = ref(false)
 const showAllDefectosDay = ref(false)
-
-// Helper: aplica regla Pareto 80% a una lista de rows con su total
-function paretoRows(rows, totalPts, areaM2) {
-  if (!rows.length) return { visible: [], otros: null }
-  if (!totalPts) return { visible: rows, otros: null }
-
-  let acum = 0
-  let cutIndex = rows.length
-  for (let i = 0; i < rows.length; i++) {
-    acum += rows[i].pts_totales
-    if (acum / totalPts >= 0.80) { cutIndex = i + 1; break }
-  }
-
-  const visible = rows.slice(0, cutIndex)
-  const hidden  = rows.slice(cutIndex)
-  if (!hidden.length) return { visible, otros: null }
-
-  const otrosPts    = hidden.reduce((s, r) => s + r.pts_totales, 0)
-  const otrosPts100 = areaM2 > 0 ? Math.round(otrosPts * 100 / areaM2 * 100) / 100 : 0
-  const otrosPct    = Math.round(otrosPts * 100 / totalPts * 100) / 100
-
-  return {
-    visible,
-    otros: {
-      cod_def: '—',
-      desc_defeito: `Otros (${hidden.length})`,
-      pts_totales: otrosPts,
-      pts_100m2: otrosPts100,
-      porcentaje: otrosPct,
-      isOtros: true,
-    },
-  }
-}
 
 // Computed: Pareto 80% para tabla MES
 const defectosDisplayRows = computed(() => {
@@ -1906,20 +1881,13 @@ async function loadData(useLastAvailable = false) {
     loading.value = false
     isLoadingData.value = false
     // Cargar tramas disponibles y luego el gráfico DESPUÉS de desactivar el flag
-    await loadAvailableTramas()
-    await loadChartData()
-    // Cargar defectos por tipo (no bloquea el render principal)
-    loadDefectosData()
+    if (!props.soloPanel) {
+      await loadAvailableTramas()
+      await loadChartData()
+      // Cargar defectos por tipo (no bloquea el render principal)
+      loadDefectosData()
+    }
   }
-}
-
-function defectoSector(cod) {
-  const first = String(cod || '').trim()[0]
-  if (first === '1') return 'INDI'
-  if (first === '2') return 'HILA'
-  if (first === '3') return 'TEJE'
-  if (first === '4') return 'ACAB'
-  return '—'
 }
 
 async function loadDefectosData() {
@@ -2142,171 +2110,7 @@ async function copyTableToClipboard() {
 
 // Copiar tabla de defectos (día o mes) como imagen al portapapeles
 // Dibuja la tabla de defectos en Canvas 2D puro (sin html2canvas → sin problemas con oklch)
-async function copyDefectosTable(displayRows, total, subtitle, label) {
-  Toast.fire({ icon: 'info', title: 'Generando imagen...', timer: 1500, showConfirmButton: false })
-  try {
-    const scale = 2
-    const FONT        = '11px Verdana, sans-serif'
-    const FONT_BOLD   = 'bold 11px Verdana, sans-serif'
-    const FONT_SMALL  = '9px Verdana, sans-serif'
-    const FONT_MONO   = '10px "Courier New", monospace'
-    const ROW_H       = 22
-    const HEADER_H    = 26   // una sola línea
-    const COL_HDR_H   = 20  // fila de encabezados de columna
-    const PAD         = 6   // padding horizontal de celda
-
-    const cols = [
-      { label: 'COD',       width: 50,  align: 'center' },
-      { label: 'SEC',       width: 38,  align: 'center' },
-      { label: 'DEFECTO',   width: 188, align: 'left'   },
-      { label: 'PTS/100M²', width: 74,  align: 'right'  },
-      { label: 'TOTAL',     width: 80,  align: 'right'  },
-      { label: '%',         width: 64,  align: 'right'  },
-    ]
-
-    const allRows = [...(displayRows?.visible ?? [])]
-    if (displayRows?.otros) allRows.push(displayRows.otros)
-
-    const W = cols.reduce((s, c) => s + c.width, 0)
-    const H = HEADER_H + COL_HDR_H + allRows.length * ROW_H + ROW_H  // +ROW_H = footer
-
-    const canvas = document.createElement('canvas')
-    canvas.width  = W * scale
-    canvas.height = H * scale
-    const ctx = canvas.getContext('2d')
-    ctx.scale(scale, scale)
-
-    // helpers
-    const drawRect = (x, y, w, h, fill) => { ctx.fillStyle = fill; ctx.fillRect(x, y, w, h) }
-    const drawBorder = (x, y, w, h) => { ctx.strokeStyle = '#cbd5e1'; ctx.lineWidth = 0.5; ctx.strokeRect(x + 0.25, y + 0.25, w - 0.25, h - 0.25) }
-    const textAt = (text, x, y, align, font, color) => {
-      ctx.font = font; ctx.fillStyle = color; ctx.textAlign = align; ctx.textBaseline = 'middle'
-      ctx.fillText(String(text ?? ''), x, y)
-    }
-    const sectorColor = (cod) => {
-      const f = String(cod ?? '').trim()[0]
-      if (f === '1') return '#2563eb'  // INDI blue-600
-      if (f === '2') return '#9333ea'  // HILA purple-600
-      if (f === '3') return '#15803d'  // TEJE green-700
-      if (f === '4') return '#ea580c'  // ACAB orange-600
-      return '#94a3b8'
-    }
-
-    // ── Encabezado (una sola línea) ─────────────────────────
-    drawRect(0, 0, W, HEADER_H, '#e2e8f0')
-    const midY = HEADER_H / 2
-    // Segmento 1: "Pts/100m²" en bold
-    ctx.font = FONT_BOLD; ctx.textBaseline = 'middle'
-    const w1 = ctx.measureText('Pts/100m²').width
-    ctx.fillStyle = '#1e293b'; ctx.textAlign = 'left'
-    ctx.fillText('Pts/100m²', PAD, midY)
-    // Segmento 2: " · <subtitle>" en normal
-    const sep = ' · '
-    ctx.font = FONT
-    const w2 = ctx.measureText(sep + subtitle).width
-    ctx.fillStyle = '#64748b'
-    ctx.fillText(sep + subtitle, PAD + w1, midY)
-    // Segmento 3: " · <metros>" en normal gris claro (alineado a la derecha)
-    const metrosText = total?.metros_lin
-      ? Number(total.metros_lin).toLocaleString('es-AR', { maximumFractionDigits: 0 }) + ' m'
-      : ''
-    if (metrosText) {
-      const wM = ctx.measureText(sep + metrosText).width
-      ctx.fillStyle = '#94a3b8'
-      ctx.textAlign = 'left'
-      ctx.fillText(sep + metrosText, PAD + w1 + w2, midY)
-    }
-
-    // ── Encabezados de columna ───────────────────────────────
-    let cx = 0
-    const colY = HEADER_H
-    drawRect(0, colY, W, COL_HDR_H, '#f8fafc')
-    cols.forEach(col => {
-      drawBorder(cx, colY, col.width, COL_HDR_H)
-      const tx = col.align === 'right' ? cx + col.width - PAD
-               : col.align === 'center' ? cx + col.width / 2
-               : cx + PAD
-      textAt(col.label, tx, colY + COL_HDR_H / 2, col.align, FONT_BOLD.replace('11px', '10px'), '#475569')
-      cx += col.width
-    })
-
-    // ── Filas de datos ───────────────────────────────────────
-    allRows.forEach((row, i) => {
-      const ry = HEADER_H + COL_HDR_H + i * ROW_H
-      const isOtros = row.cod_def === '—' || String(row.desc_defeito ?? '').startsWith('Otros')
-      const rowBg = isOtros ? '#fffbeb'
-                 : i % 2 === 0 ? '#ffffff' : '#f8fafc'
-      drawRect(0, ry, W, ROW_H, rowBg)
-
-      const sec    = defectoSector(row.cod_def)
-      const secClr = sectorColor(row.cod_def)
-      const textClr = isOtros ? '#92400e' : '#1e293b'
-      const italicPrefix = isOtros ? 'italic ' : ''
-
-      const cells = [
-        { v: row.cod_def,  align: 'center', font: FONT_MONO,                                       color: isOtros ? '#d97706' : '#1e293b' },
-        { v: sec,          align: 'center', font: italicPrefix + FONT_BOLD.replace('11px','10px'), color: isOtros ? '#d97706' : secClr },
-        { v: row.desc_defeito, align: 'left', font: italicPrefix + FONT,                  color: textClr },
-        { v: Number(row.pts_100m2).toFixed(2),                                align: 'right', font: FONT, color: textClr },
-        { v: Number(row.pts_totales).toLocaleString('es-AR'),                 align: 'right', font: FONT, color: textClr },
-        { v: Number(row.porcentaje).toFixed(2) + '%',                         align: 'right', font: FONT, color: isOtros ? '#b45309' : '#475569' },
-      ]
-
-      cx = 0
-      cells.forEach((cell, ci) => {
-        const col = cols[ci]
-        drawBorder(cx, ry, col.width, ROW_H)
-        const tx = cell.align === 'right'  ? cx + col.width - PAD
-                 : cell.align === 'center' ? cx + col.width / 2
-                 : cx + PAD
-        textAt(cell.v, tx, ry + ROW_H / 2, cell.align, cell.font, cell.color)
-        cx += col.width
-      })
-    })
-
-    // ── Footer total ─────────────────────────────────────────
-    const fy = HEADER_H + COL_HDR_H + allRows.length * ROW_H
-    drawRect(0, fy, W, ROW_H, '#f1f5f9')
-    const footerCells = [
-      { v: '',            align: 'center' },
-      { v: '',            align: 'center' },
-      { v: 'Total',       align: 'left'   },
-      { v: Number(total?.pts_100m2 ?? 0).toFixed(2),                       align: 'right' },
-      { v: Number(total?.pts_totales ?? 0).toLocaleString('es-AR'),        align: 'right' },
-      { v: '100.00%',     align: 'right' },
-    ]
-    cx = 0
-    footerCells.forEach((cell, ci) => {
-      const col = cols[ci]
-      drawBorder(cx, fy, col.width, ROW_H)
-      const tx = cell.align === 'right'  ? cx + col.width - PAD
-               : cell.align === 'center' ? cx + col.width / 2
-               : cx + PAD
-      textAt(cell.v, tx, fy + ROW_H / 2, cell.align, FONT_BOLD, '#1e293b')
-      cx += col.width
-    })
-
-    // ── Copiar ───────────────────────────────────────────────
-    const blob = await new Promise((resolve, reject) => {
-      canvas.toBlob((b) => b ? resolve(b) : reject(new Error('Error creando blob')), 'image/png', 1.0)
-    })
-    if (navigator.clipboard && navigator.clipboard.write) {
-      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
-      Toast.fire({ icon: 'success', title: '¡Imagen copiada!', text: 'Pega con Ctrl+V donde quieras' })
-    } else {
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = `${label}-${selectedDate.value}.png`
-      document.body.appendChild(a); a.click()
-      document.body.removeChild(a); URL.revokeObjectURL(url)
-      Toast.fire({ icon: 'info', title: 'Imagen descargada', text: 'Portapapeles no disponible' })
-    }
-  } catch (err) {
-    console.error('❌ Error copiando defectos:', err)
-    Toast.fire({ icon: 'error', title: 'Error al copiar imagen', text: err.message })
-  }
-}
+const copyDefectosTable = (displayRows, total, subtitle, label) => copiarDefectosImagen(displayRows, total, subtitle, label, selectedDate.value, Toast)
 
 // Capture the rendered grid so shared images use the same styles as the UI.
 async function copyTableAsImage() {
@@ -2972,6 +2776,7 @@ function renderChart() {
   height: 100%;
   min-height: 686px;
 }
+.quality-page.panel-integrado{height:auto;min-height:0;padding:0}.panel-integrado .quality-card{height:auto}.panel-integrado .excel-wrapper{overflow:visible}.panel-integrado .cabecera-sectores{background:#fff}.panel-integrado .titulo-panel-sector{font-family:'Segoe UI',sans-serif;font-size:12px;font-weight:700;color:#475569}
 
 /* Reserve the summaries' content height and let the chart use the remainder. */
 .efficiency-chart {

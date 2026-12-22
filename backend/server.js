@@ -2411,8 +2411,6 @@ app.get('/api/calidad/defectos-por-tipo', async (req, res) => {
     else if (trama === 'P + E')    tramasFilter = `AND left(c."ARTIGO", 1) = 'Y'`
     else if (trama === 'POL 100%') tramasFilter = `AND left(c."ARTIGO", 1) = 'P'`
 
-    // Expresión para parsear DATA_PROD de tb_defectos (DD/MM/YYYY o YYYY-MM-DD)
-    const defDataProd     = sqlParseDate('d."DATA_PROD"')
     // Expresión para parsear DAT_PROD de tb_calidad
     const calDatProd      = sqlParseDate('c."DAT_PROD"')
     // Parsers numéricos
@@ -2485,8 +2483,8 @@ app.get('/api/calidad/defectos-por-tipo', async (req, res) => {
         FROM defectos_dia dd
         ORDER BY dd.pts_totales DESC
       `
-    } else if (tramasFilter) {
-      // ── MODO MES con filtro Trama (usa piezas via tb_calidad) ─────────────
+    } else {
+      // Acumulado hasta la fecha elegida, con o sin filtro de trama.
       sql = `
         WITH
         piezas_mes AS (
@@ -2494,7 +2492,7 @@ app.get('/api/calidad/defectos-por-tipo', async (req, res) => {
           FROM tb_calidad c
           WHERE c."EMP" = 'STC'
             AND c."QUALIDADE" ILIKE 'PRIMEIRA%'
-            AND to_char(${calDatProd}, 'YYYY-MM') = to_char($1::date, 'YYYY-MM')
+            AND ${calDatProd} >= date_trunc('month', $1::date)::date AND ${calDatProd} <= $1::date
             ${tramasFilter}
         ),
         area_mes AS (
@@ -2504,7 +2502,7 @@ app.get('/api/calidad/defectos-por-tipo', async (req, res) => {
           FROM tb_calidad c
           WHERE c."EMP" = 'STC'
             AND c."QUALIDADE" ILIKE 'PRIMEIRA%'
-            AND to_char(${calDatProd}, 'YYYY-MM') = to_char($1::date, 'YYYY-MM')
+            AND ${calDatProd} >= date_trunc('month', $1::date)::date AND ${calDatProd} <= $1::date
             ${tramasFilter}
         ),
         defectos_mes AS (
@@ -2542,57 +2540,6 @@ app.get('/api/calidad/defectos-por-tipo', async (req, res) => {
           )                                                                 AS "porcentaje",
           (SELECT metros2    FROM area_mes)                                 AS "area_m2_total",
           (SELECT metros_lin FROM area_mes)                                 AS "metros_lin_total"
-        FROM defectos_mes dm
-        ORDER BY dm.pts_totales DESC
-      `
-    } else {
-      // ── MODO MES (sin filtro trama) ────────────────────────────────────────
-      sql = `
-        WITH
-        area_mes AS (
-          SELECT
-            COALESCE(SUM(${calMetragemExpr} * COALESCE(${calLarguraExpr}, 0) / 100.0), 0) AS metros2,
-            COALESCE(SUM(${calMetragemExpr}), 0) AS metros_lin
-          FROM tb_calidad c
-          WHERE c."EMP" = 'STC'
-            AND c."QUALIDADE" ILIKE 'PRIMEIRA%'
-            AND to_char(${calDatProd}, 'YYYY-MM') = to_char($1::date, 'YYYY-MM')
-        ),
-        defectos_mes AS (
-          SELECT
-            btrim(d."DESC_DEFEITO") AS desc_defeito,
-            MIN(d."COD_DEF")       AS cod_def,
-            SUM(COALESCE(${defPontosExpr}, 0)) AS pts_totales
-          FROM tb_defectos d
-          WHERE d."FILIAL"    = '05'
-            AND d."QUALIDADE" = '1'
-            AND to_char(${defDataProd}, 'YYYY-MM') = to_char($1::date, 'YYYY-MM')
-            AND btrim(d."DESC_DEFEITO") <> ''
-            AND btrim(d."DESC_DEFEITO") <> '--'
-          GROUP BY btrim(d."DESC_DEFEITO")
-          HAVING SUM(COALESCE(${defPontosExpr}, 0)) > 0
-        ),
-        total_pts AS (
-          SELECT COALESCE(SUM(pts_totales), 0) AS total FROM defectos_mes
-        )
-        SELECT
-          dm.cod_def                                                        AS "cod_def",
-          dm.desc_defeito                                                   AS "desc_defeito",
-          ROUND(dm.pts_totales)::integer                                    AS "pts_totales",
-          ROUND(
-            CASE WHEN (SELECT metros2 FROM area_mes) > 0
-              THEN dm.pts_totales * 100.0 / (SELECT metros2 FROM area_mes)
-              ELSE 0
-            END::numeric, 2
-          )                                                                 AS "pts_100m2",
-          ROUND(
-            CASE WHEN (SELECT total FROM total_pts) > 0
-              THEN dm.pts_totales * 100.0 / (SELECT total FROM total_pts)
-              ELSE 0
-            END::numeric, 2
-          )                                                                 AS "porcentaje",
-          (SELECT metros2   FROM area_mes)                                  AS "area_m2_total",
-          (SELECT metros_lin FROM area_mes)                                  AS "metros_lin_total"
         FROM defectos_mes dm
         ORDER BY dm.pts_totales DESC
       `
